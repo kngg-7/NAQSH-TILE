@@ -1,0 +1,6 @@
+{
+  "name": "NAQSH & TILE",
+  "description": "Production-grade Mahjong Solitaire fusing Japanese craftsmanship and Arabic geometric art, featuring solver-validated procedural levels, AI-assisted layouts, combo scoring, customization store, and full English/Arabic localization.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

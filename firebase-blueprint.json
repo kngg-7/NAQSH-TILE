@@ -1,0 +1,320 @@
+{
+  "entities": {
+    "PlayerCloudProfile": {
+      "title": "PlayerCloudProfile",
+      "description": "Cloud-synchronized MarMar player progression, economy, and preferences owned exclusively by the authenticated user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the player.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Player display name.",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "currentLevelNumber": {
+          "type": "integer",
+          "description": "Current campaign level reached."
+        },
+        "xp": {
+          "type": "integer",
+          "description": "Total earned experience points."
+        },
+        "cumulativeScore": {
+          "type": "integer",
+          "description": "Total cumulative score across all sessions."
+        },
+        "levelsAttempted": {
+          "type": "integer",
+          "description": "Count of attempted levels."
+        },
+        "levelsCleared": {
+          "type": "integer",
+          "description": "Count of cleared levels."
+        },
+        "totalMatchesMade": {
+          "type": "integer",
+          "description": "Lifetime matched tile pairs."
+        },
+        "bestComboEver": {
+          "type": "integer",
+          "description": "Highest combo multiplier streak achieved."
+        },
+        "streakDays": {
+          "type": "integer",
+          "description": "Consecutive active days streak."
+        },
+        "lastActiveDayKey": {
+          "type": "string",
+          "description": "UTC YYYY-MM-DD key of last active day.",
+          "minLength": 10,
+          "maxLength": 16,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "lostStreakDays": {
+          "type": "integer",
+          "description": "Previous multi-day streak count awaiting optional Gem repair (0 when none)."
+        },
+        "lostStreakDayKey": {
+          "type": "string",
+          "description": "UTC YYYY-MM-DD key when streak loss occurred, or empty string when none.",
+          "maxLength": 16
+        },
+        "gems": {
+          "type": "integer",
+          "description": "Player virtual Gem balance."
+        },
+        "hintsRemaining": {
+          "type": "integer",
+          "description": "Remaining hints."
+        },
+        "undosRemaining": {
+          "type": "integer",
+          "description": "Remaining undos."
+        },
+        "shufflesRemaining": {
+          "type": "integer",
+          "description": "Remaining shuffles."
+        },
+        "ownedCosmetics": {
+          "type": "array",
+          "description": "List of unlocked cosmetic item IDs."
+        },
+        "cosmeticAdProgress": {
+          "type": "object",
+          "description": "Per-cosmetic verified rewarded ad watch progress (0-3)."
+        },
+        "completedLevels": {
+          "type": "array",
+          "description": "List of completed level numbers."
+        },
+        "equippedBoardId": {
+          "type": "string",
+          "description": "Equipped board cosmetic ID.",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "equippedBackgroundId": {
+          "type": "string",
+          "description": "Equipped background cosmetic ID.",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "equippedTileId": {
+          "type": "string",
+          "description": "Equipped tile cosmetic ID.",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "equippedEffectId": {
+          "type": "string",
+          "description": "Equipped match effect cosmetic ID.",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "equippedParticleId": {
+          "type": "string",
+          "description": "Equipped particle effect cosmetic ID.",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "language": {
+          "type": "string",
+          "enum": ["en", "ar", "tr", "de", "ku"],
+          "description": "Preferred UI language."
+        },
+        "musicTrackId": {
+          "type": "string",
+          "description": "Preferred music track identifier.",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when cloud profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest sync."
+        }
+      },
+      "required": [
+        "ownerId",
+        "displayName",
+        "currentLevelNumber",
+        "xp",
+        "cumulativeScore",
+        "levelsAttempted",
+        "levelsCleared",
+        "totalMatchesMade",
+        "bestComboEver",
+        "streakDays",
+        "lastActiveDayKey",
+        "gems",
+        "hintsRemaining",
+        "undosRemaining",
+        "shufflesRemaining",
+        "ownedCosmetics",
+        "cosmeticAdProgress",
+        "completedLevels",
+        "equippedBoardId",
+        "equippedBackgroundId",
+        "equippedTileId",
+        "equippedEffectId",
+        "equippedParticleId",
+        "language",
+        "musicTrackId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "GlobalLeaderboardEntry": {
+      "title": "GlobalLeaderboardEntry",
+      "description": "Public unified all-stage leaderboard record with zero PII, keyed by player Auth UID.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the player.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Public player nickname (no email/PII).",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "cumulativeScore": {
+          "type": "integer",
+          "description": "Unified cumulative score across all stages."
+        },
+        "totalStars": {
+          "type": "integer",
+          "description": "Total stars earned across all stages."
+        },
+        "levelsCleared": {
+          "type": "integer",
+          "description": "Number of cleared stages."
+        },
+        "highestLevel": {
+          "type": "integer",
+          "description": "Highest stage reached."
+        },
+        "bestComboEver": {
+          "type": "integer",
+          "description": "Highest combo achieved."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "displayName",
+        "cumulativeScore",
+        "totalStars",
+        "levelsCleared",
+        "highestLevel",
+        "bestComboEver",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StageRecordEntry": {
+      "title": "StageRecordEntry",
+      "description": "Public per-stage high-score, star rating, duration, and match record with zero PII.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "levelNumber": {
+          "type": "integer"
+        },
+        "score": {
+          "type": "integer"
+        },
+        "stars": {
+          "type": "integer"
+        },
+        "durationSeconds": {
+          "type": "integer"
+        },
+        "matchesMade": {
+          "type": "integer"
+        },
+        "maxCombo": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "displayName",
+        "levelNumber",
+        "score",
+        "stars",
+        "durationSeconds",
+        "matchesMade",
+        "maxCombo",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/players/{userId}": {
+      "schema": { "$ref": "#/entities/PlayerCloudProfile" },
+      "description": "Private cloud save document for each signed-in player, keyed strictly by Firebase Auth UID."
+    },
+    "/globalLeaderboard/{userId}": {
+      "schema": { "$ref": "#/entities/GlobalLeaderboardEntry" },
+      "description": "Public unified all-stages global leaderboard keyed by Firebase Auth UID."
+    },
+    "/stageRecords/{recordId}": {
+      "schema": { "$ref": "#/entities/StageRecordEntry" },
+      "description": "Public stage record summary documents keyed by {levelNumber}_{userId}."
+    },
+    "/stageBoards/{stageId}/records/{userId}": {
+      "schema": { "$ref": "#/entities/StageRecordEntry" },
+      "description": "Public per-stage leaderboard records partitioned under /stageBoards/lv_{levelNumber}/records/{userId}."
+    }
+  }
+}
+
