@@ -34,7 +34,7 @@ export interface SpecialTileProbabilities {
 
 export const DEFAULT_SPECIAL_TILE_PROBABILITIES: SpecialTileProbabilities = {
   BONUS_POINTS: 0.03, // 3.00%
-  ASSIST_REWARD: 0.015, // 1.50%
+  ASSIST_REWARD: 0.006, // 0.60%
   RARE_TREASURE: 0.004, // 0.40%
   JACKPOT: 0.0005, // 0.05%
 };

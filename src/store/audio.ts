@@ -1312,12 +1312,9 @@ class GameAudioEngine {
         try {
           const src = this.ctx.createBufferSource();
           src.buffer = buffer;
-          const jitter = spec.pitchJitter
-            ? 1 + (Math.random() * 2 - 1) * spec.pitchJitter
-            : 1;
           src.playbackRate.value = Math.max(
             0.45,
-            Math.min(2.4, (spec.rate ?? 1) * rateScale * jitter)
+            Math.min(2.4, (spec.rate ?? 1) * rateScale)
           );
 
           const gain = this.ctx.createGain();
@@ -1630,14 +1627,9 @@ class GameAudioEngine {
   }
 
   /* ---- Gameplay Tile Sounds (Driven by Selected Material Pack) ---- */
-  public playSelect(context?: TileSelectionAudioContext): void {
+  public playSelect(_context?: TileSelectionAudioContext): void {
     const samples = TOUCH_SFX_SAMPLES[this.touchSfxPack] ?? TOUCH_SFX_SAMPLES.wood;
-    const trayBoost = context?.trayCount ? Math.min(0.18, context.trayCount * 0.05) : 0;
-    const rate = context?.isCrownKey ? 1.14 : 1 + trayBoost;
-    this.playSampleList(samples, 0.96, rate);
-    if ((context?.trayCount ?? 0) >= 3) {
-      this.playSampleList([{ file: 'ui_error_004.mp3', gain: 0.36, rate: 1.1, delaySec: 0.06 }]);
-    }
+    this.playSampleList(samples, 0.96, 1.0);
   }
 
   public playTileFlip(): void {
@@ -1724,14 +1716,13 @@ class GameAudioEngine {
   }
 
   public playCrushSound(
-    comboCount = 1,
+    _comboCount = 1,
     _specialKind?: SpecialRewardKind,
     _isLargeMatch = false
   ): void {
     const samples =
       CRUSH_SFX_SAMPLES[this.crushSfxPack] ?? CRUSH_SFX_SAMPLES.porcelain_shatter;
-    const rateBoost = 1 + Math.min(0.24, Math.max(0, comboCount - 1) * 0.035);
-    this.playSampleList(samples, 0.96, rateBoost);
+    this.playSampleList(samples, 0.96, 1.0);
   }
 
   public playMatch(

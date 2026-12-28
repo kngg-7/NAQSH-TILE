@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { User } from 'firebase/auth';
 import { motion } from 'motion/react';
 import {
@@ -17,6 +17,7 @@ import {
   Download,
   Eye,
   Flame,
+  Gauge,
   Gem,
   Gift,
   Globe,
@@ -26,9 +27,11 @@ import {
   Lock,
   LogIn,
   LogOut,
+  Minus,
   Music,
   Palette,
   Play,
+  Plus,
   RefreshCw,
   RotateCcw,
   ScrollText,
@@ -76,7 +79,11 @@ import {
 } from '../data/themes.ts';
 import {
   isHexColorDark,
+  TILE_MATERIAL_PACKS,
+  TileMaterialPack,
 } from '../data/tilePacks.ts';
+import { TilePacksPanel } from './TilePacksModal.tsx';
+import { WinStreakChestModal } from './WinStreakChestModal.tsx';
 import { validateLayoutSlots } from '../engine/layouts.ts';
 import {
   DifficultyTier,
@@ -114,6 +121,8 @@ import {
   SHOP_GIFT_BOXES,
   ShopGiftBoxItem,
   STREAK_MILESTONE_PRIZES,
+  WinStreakChestReward,
+  WinStreakChestTier,
 } from '../store/economy.ts';
 import {
   CrushSfxPackId,
@@ -121,8 +130,12 @@ import {
   getCraftRankTitle,
   getMissionMetricValue,
   getStreakMilestoneInfo,
+  GraphicsQuality,
   PlayerState,
+  TargetFps,
   TouchSfxPackId,
+  VALID_GRAPHICS_QUALITIES,
+  VALID_TARGET_FPS,
 } from '../store/persistence.ts';
 import { GemArrangementVisual } from './GemArtwork.tsx';
 import { StageGuideClip, StageGuideVideoStage } from './StageGuideVideoStage.tsx';
@@ -178,7 +191,7 @@ export const LevelMapModal: React.FC<LevelMapModalProps> = ({
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[2px] flex items-center justify-center p-4 sm:p-6"
+      className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4 sm:p-6"
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -242,9 +255,23 @@ export const LevelMapModal: React.FC<LevelMapModalProps> = ({
   );
 };
 
-/* ---------------- STORE & DETAILED COSMETIC PREVIEW MODAL ---------------- */
-export type StoreSectionTab = 'COSMETICS' | 'SOUND_EFFECTS' | 'AIDS_GIFTS' | 'GEM_PACKS';
+/* ---------------- UNIFIED TILE PACKS & ORNAMENTS STORE MODAL ---------------- */
+export type StoreSectionTab =
+  | 'TILE_PACKS'
+  | 'COSMETICS'
+  | 'AIDS_GIFTS'
+  | 'GEM_PACKS';
 type StoreFilter = 'ALL' | CosmeticCategory;
+
+const NEW_STORE_ITEM_IDS = new Set<string>([
+  'tile_turquoise_mosaic',
+  'tile_plum_velvet',
+  'board_desert_oasis',
+  'board_obsidian_prism',
+  'effect_turquoise_ripple',
+  'effect_molten_amber',
+  'particle_moonlight_dust',
+]);
 
 const PREVIEW_FACE_HERON: TileFace = {
   id: 'DRAGON_G',
@@ -436,12 +463,11 @@ function renderParticleBurstVisual(
       style={{ width: large ? 154 : 118, height: large ? 112 : 84 }}
     >
       <div
-        className="rounded-full animate-pulse"
+        className={`rounded-full ${pulseKey > 0 ? 'animate-pulse' : ''}`}
         style={{
           width: large ? 48 : 34,
           height: large ? 48 : 34,
           background: `radial-gradient(circle, #FFFFFF 0%, ${color}75 45%, transparent 100%)`,
-          boxShadow: `0 0 28px ${color}`,
         }}
       />
       {Array.from({ length: count }, (_, i) => {
@@ -466,8 +492,7 @@ function renderParticleBurstVisual(
             key={i}
             className="absolute flex items-center justify-center"
             style={{
-              transform: `translate(${dx}px, ${dy}px)`,
-              filter: `drop-shadow(0 0 6px ${color})`,
+              transform: `translate3d(${dx}px, ${dy}px, 0)`,
             }}
           >
             <ParticleShapeSvg
@@ -483,7 +508,7 @@ function renderParticleBurstVisual(
   );
 }
 
-function BoardPatternSvg({
+const BoardPatternSvg = React.memo(function BoardPatternSvg({
   patternId,
   accent,
 }: {
@@ -610,9 +635,9 @@ function BoardPatternSvg({
       <circle cx="216" cy="24" r="30" fill="none" stroke="#34D399" strokeWidth="1" />
     </svg>
   );
-}
+});
 
-function MatchEffectArt({
+const MatchEffectArt = React.memo(function MatchEffectArt({
   effectId,
   color,
   pulseKey,
@@ -631,10 +656,9 @@ function MatchEffectArt({
       style={{ width: size, height: size }}
     >
       <div
-        className="absolute inset-0 rounded-full animate-pulse"
+        className={`absolute inset-0 rounded-full ${pulseKey > 0 ? 'animate-pulse' : ''}`}
         style={{
           background: `radial-gradient(circle, ${color}55 0%, transparent 72%)`,
-          boxShadow: `0 0 22px ${color}88`,
         }}
       />
       <svg
@@ -717,22 +741,28 @@ function MatchEffectArt({
       </svg>
     </div>
   );
-}
+});
 
 interface StoreCardVisualProps {
   item: CosmeticItem;
   imgBroken: boolean;
-  onImgError: () => void;
+  onImgError: (itemId: string) => void;
   lang: Language;
+  pulseKey?: number;
+  compact?: boolean;
 }
 
-const StoreCardVisual: React.FC<StoreCardVisualProps> = ({
+const StoreCardVisual: React.FC<StoreCardVisualProps> = React.memo(({
   item,
   imgBroken,
   onImgError,
   lang,
+  pulseKey = 0,
+  compact = false,
 }) => {
   const accentColor = item.effectColor ?? item.previewAccent;
+  const hClass = compact ? 'h-28 sm:h-36' : 'h-44';
+  const hAltClass = compact ? 'h-28 sm:h-36' : 'h-40';
 
   if (item.category === 'TILE') {
     const faceBg = item.tileFaceBg ?? '#FDFBF4';
@@ -741,13 +771,13 @@ const StoreCardVisual: React.FC<StoreCardVisualProps> = ({
     const inkCol = item.tileInkPrimary ?? '#111827';
     return (
       <div
-        className="relative h-44 w-full rounded-xl border border-white/10 p-4 flex items-center justify-center gap-4 overflow-hidden"
+        className={`relative ${hClass} w-full rounded-xl border border-white/10 ${compact ? 'p-2.5 gap-2.5' : 'p-4 gap-4'} flex items-center justify-center overflow-hidden`}
         style={{ background: item.boardGradient }}
       >
         {[PREVIEW_FACE_HERON, PREVIEW_FACE_LOTUS].map((face, idx) => (
           <div
             key={face.id}
-            className={`relative w-16 h-[88px] rounded-xl border-[1.5px] p-1.5 flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:-translate-y-0.5 ${
+            className={`relative ${compact ? 'w-12 h-[66px] sm:w-14 sm:h-[78px]' : 'w-16 h-[88px]'} rounded-xl border-[1.5px] p-1 flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:-translate-y-0.5 ${
               idx === 0 ? '-rotate-3' : 'rotate-3'
             }`}
             style={{
@@ -779,7 +809,7 @@ const StoreCardVisual: React.FC<StoreCardVisualProps> = ({
 
   if (item.category === 'BOARD') {
     return (
-      <div className="h-44 w-full rounded-xl border border-white/10 bg-[#0D1015] p-2.5 flex items-center justify-center overflow-hidden">
+      <div className={`${hAltClass} w-full rounded-xl border border-white/12 bg-[#081A13] p-2 flex items-center justify-center overflow-hidden`}>
         <div
           className="relative w-full h-full rounded-lg border-2 overflow-hidden flex items-center justify-center shadow-inner"
           style={{
@@ -791,8 +821,10 @@ const StoreCardVisual: React.FC<StoreCardVisualProps> = ({
             <img
               src={item.boardImage}
               alt={lang === 'ar' ? item.nameAr : item.nameEn}
+              loading="lazy"
+              decoding="async"
               referrerPolicy="no-referrer"
-              onError={onImgError}
+              onError={() => onImgError(item.id)}
               className="absolute inset-0 w-full h-full object-cover opacity-85"
             />
           )}
@@ -816,7 +848,7 @@ const StoreCardVisual: React.FC<StoreCardVisualProps> = ({
 
   if (item.category === 'HOME_WALLPAPER') {
     return (
-      <div className="h-44 w-full rounded-xl border border-white/10 p-2.5 flex items-center justify-center bg-[#090B0F] overflow-hidden">
+      <div className={`${hAltClass} w-full rounded-xl border border-white/12 p-2 flex items-center justify-center bg-[#071913] overflow-hidden`}>
         <div
           className="relative w-full h-full rounded-lg border border-white/15 overflow-hidden flex flex-col items-center justify-between py-2.5 px-3"
           style={{ background: item.boardGradient }}
@@ -825,17 +857,11 @@ const StoreCardVisual: React.FC<StoreCardVisualProps> = ({
             <img
               src={item.boardImage}
               alt={lang === 'ar' ? item.nameAr : item.nameEn}
+              loading="lazy"
+              decoding="async"
               referrerPolicy="no-referrer"
-              onError={onImgError}
-              className={`absolute inset-0 w-full h-full object-cover opacity-95 ${
-                item.motionEffect === 'ROTATE_180'
-                  ? 'animate-bg-rotate-180'
-                  : item.motionEffect === 'PAN_SWAY'
-                    ? 'animate-bg-pan-sway'
-                    : item.motionEffect === 'BREATHE_DRIFT'
-                      ? 'animate-bg-breathe-drift'
-                      : ''
-              }`}
+              onError={() => onImgError(item.id)}
+              className="absolute inset-0 w-full h-full object-cover opacity-95"
             />
           )}
           <div className="absolute inset-0 bg-gradient-to-b from-black/10 via-transparent to-black/60 pointer-events-none" />
@@ -865,7 +891,7 @@ const StoreCardVisual: React.FC<StoreCardVisualProps> = ({
 
   if (item.category === 'BACKGROUND') {
     return (
-      <div className="h-44 w-full rounded-xl border border-white/10 p-2.5 flex items-center justify-center bg-[#090B0F] overflow-hidden">
+      <div className={`${hClass} w-full rounded-xl border border-white/10 p-2 flex items-center justify-center bg-[#090B0F] overflow-hidden`}>
         <div
           className="relative w-full h-full rounded-lg border border-white/15 overflow-hidden flex items-center justify-center"
           style={{ background: item.boardGradient }}
@@ -874,14 +900,16 @@ const StoreCardVisual: React.FC<StoreCardVisualProps> = ({
             <img
               src={item.boardImage}
               alt={lang === 'ar' ? item.nameAr : item.nameEn}
+              loading="lazy"
+              decoding="async"
               referrerPolicy="no-referrer"
-              onError={onImgError}
+              onError={() => onImgError(item.id)}
               className={`absolute inset-0 w-full h-full object-cover opacity-95 ${
                 item.id === 'bg_dark_moss_slate' ? 'scale-105' : ''
               }`}
             />
           )}
-          <div className="relative z-10 w-24 h-16 rounded-lg border border-[#D4AF37]/75 bg-[#082218]/65 backdrop-blur-xs flex items-center justify-center gap-1.5 shadow-xl">
+          <div className="relative z-10 w-24 h-16 rounded-lg border border-[#D4AF37]/75 bg-[#082218]/86 flex items-center justify-center gap-1.5 shadow-xl">
             <div className="w-6 h-8 rounded bg-[#FDFBF4] p-0.5 shadow">
               <TileArtwork face={PREVIEW_FACE_HERON} inkPrimary="#111827" />
             </div>
@@ -897,39 +925,49 @@ const StoreCardVisual: React.FC<StoreCardVisualProps> = ({
   if (item.category === 'MATCH_EFFECT') {
     return (
       <div
-        className="h-44 w-full rounded-xl border border-white/10 p-3 flex items-center justify-center gap-1.5 overflow-hidden"
+        className={`relative ${hClass} w-full rounded-xl border border-white/10 ${compact ? 'p-2' : 'p-3'} flex items-center justify-center gap-1.5 overflow-hidden`}
         style={{ background: item.boardGradient }}
       >
         <div
-          className="w-11 h-15 rounded-lg border border-[#E2EAEB] bg-[#FDFBF4] p-1 flex items-center justify-center -rotate-6"
+          className={`w-11 h-15 rounded-lg border border-[#E2EAEB] bg-[#FDFBF4] p-1 flex items-center justify-center -rotate-6 transition-transform duration-200 ${
+            pulseKey > 0 ? 'scale-105' : 'group-hover:scale-105'
+          }`}
           style={{
             boxShadow: `3px 3px 0 #BAC8D0, 0 0 18px ${accentColor}77`,
           }}
         >
           <TileArtwork face={PREVIEW_FACE_OWL} inkPrimary="#111827" />
         </div>
-        <MatchEffectArt effectId={item.id} color={accentColor} pulseKey={0} large={false} />
+        <MatchEffectArt effectId={item.id} color={accentColor} pulseKey={pulseKey} large={false} />
         <div
-          className="w-11 h-15 rounded-lg border border-[#E2EAEB] bg-[#FDFBF4] p-1 flex items-center justify-center rotate-6"
+          className={`w-11 h-15 rounded-lg border border-[#E2EAEB] bg-[#FDFBF4] p-1 flex items-center justify-center rotate-6 transition-transform duration-200 ${
+            pulseKey > 0 ? 'scale-105' : 'group-hover:scale-105'
+          }`}
           style={{
             boxShadow: `3px 3px 0 #BAC8D0, 0 0 18px ${accentColor}77`,
           }}
         >
           <TileArtwork face={PREVIEW_FACE_OWL} inkPrimary="#111827" />
         </div>
+        <span className="pointer-events-none absolute bottom-2 inset-x-0 text-center text-[9px] font-semibold text-white/75 tracking-wide">
+          {lang === 'ar' || lang === 'ku' ? 'اضغط للمعاينة الحية' : 'Tap to preview burst'}
+        </span>
       </div>
     );
   }
 
   return (
     <div
-      className="h-44 w-full rounded-xl border border-white/10 p-4 flex items-center justify-center overflow-hidden"
+      className={`relative ${hClass} w-full rounded-xl border border-white/10 ${compact ? 'p-2.5' : 'p-4'} flex items-center justify-center overflow-hidden`}
       style={{ background: item.boardGradient }}
     >
-      {renderParticleBurstVisual(item.particleShape, accentColor, 0, false)}
+      {renderParticleBurstVisual(item.particleShape, accentColor, pulseKey, false)}
+      <span className="pointer-events-none absolute bottom-1.5 inset-x-0 text-center text-[9px] font-semibold text-white/75 tracking-wide">
+        {lang === 'ar' || lang === 'ku' ? 'اضغط للمعاينة' : 'Tap to preview'}
+      </span>
     </div>
   );
-};
+});
 
 function t_play_hint(lang: Language) {
   return lang === 'ar' ? 'ابدأ اللعب' : 'PLAY';
@@ -1008,6 +1046,8 @@ const AnimatedPreviewStage: React.FC<AnimatedPreviewStageProps> = ({
           src={stageBg.boardImage}
           alt=""
           aria-hidden="true"
+          loading="lazy"
+          decoding="async"
           referrerPolicy="no-referrer"
           onError={() => setBgImgError(true)}
           className={`absolute inset-0 w-full h-full object-cover opacity-85 pointer-events-none ${
@@ -1032,6 +1072,8 @@ const AnimatedPreviewStage: React.FC<AnimatedPreviewStageProps> = ({
             src={stageBoard.boardImage}
             alt=""
             aria-hidden="true"
+            loading="lazy"
+            decoding="async"
             referrerPolicy="no-referrer"
             onError={() => setBoardImgError(true)}
             className="absolute inset-0 w-full h-full object-cover opacity-78 pointer-events-none"
@@ -1172,7 +1214,6 @@ const AnimatedPreviewStage: React.FC<AnimatedPreviewStageProps> = ({
                       {
                         width: 22,
                         height: 22,
-                        filter: `drop-shadow(0 0 8px ${particleColor})`,
                         '--sx0': '0px',
                         '--sy0': '0px',
                         '--sx': `${px}px`,
@@ -1391,32 +1432,30 @@ const CosmeticDetailModal: React.FC<CosmeticDetailModalProps> = ({
         : t.adPresentingNow;
 
   return (
-    <div className="fixed inset-0 z-[60] bg-black/88 flex items-center justify-center p-3 sm:p-5">
-      <div className="w-full max-w-2xl max-h-[92vh] rounded-2xl bg-[#161920] border border-[#D4AF37]/45 flex flex-col overflow-hidden shadow-2xl">
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-[60] bg-black/84 flex items-center justify-center p-3 sm:p-5"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-2xl max-h-[90vh] rounded-3xl bg-gradient-to-b from-[#112620]/98 via-[#0B1B17]/98 to-[#07120F]/99 border border-[#F5C451]/45 flex flex-col overflow-hidden shadow-[0_28px_72px_rgba(0,0,0,0.82)]"
+      >
         {/* Top bar */}
-        <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between gap-3 shrink-0">
-          <button
-            type="button"
+        <div className="px-4 sm:px-5 py-3.5 border-b border-white/10 bg-gradient-to-r from-[#133329]/85 via-[#0E261F]/85 to-[#133329]/85 flex items-center justify-between gap-3 shrink-0">
+          <BackButton
+            lang={lang}
+            label={t.closePreview}
             onClick={onClose}
-            className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white/8 hover:bg-white/14 text-xs font-medium text-[#F4EFE4] transition-colors"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            <span>{t.closePreview}</span>
-          </button>
+            tone="emerald"
+            showLabel
+            size="sm"
+          />
 
           <div className="inline-flex items-center gap-2">
-            <span className="px-2.5 py-1 rounded-full bg-[#111318] border border-[#D4AF37]/30 text-xs font-mono-tabular text-[#E5C158] inline-flex items-center gap-1.5">
-              <Gem className="w-3.5 h-3.5" />
+            <span className="px-3 py-1 rounded-full bg-[#071913]/90 border border-[#F5C451]/45 text-xs font-mono-tabular font-bold text-[#FDE68A] inline-flex items-center gap-1.5">
+              <Gem className="w-3.5 h-3.5 text-[#FDE047]" />
               {formatLocalizedNumber(player.economy.gems, lang)}
             </span>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label={t.skip}
-              className="w-9 h-9 rounded-lg hover:bg-white/10 inline-flex items-center justify-center text-[#C4BCB0]"
-            >
-              <X className="w-5 h-5" />
-            </button>
           </div>
         </div>
 
@@ -1433,8 +1472,10 @@ const CosmeticDetailModal: React.FC<CosmeticDetailModalProps> = ({
                     src={stageBg.boardImage}
                     alt=""
                     aria-hidden="true"
+                    loading="lazy"
+                    decoding="async"
                     referrerPolicy="no-referrer"
-                    className={`absolute inset-0 w-full h-full object-cover opacity-85 pointer-events-none ${
+                    className={`absolute inset-0 w-full h-full object-cover opacity-85 pointer-events-none allow-modal-anim ${
                       !player.preferences.reducedMotion && stageBg.motionEffect === 'ROTATE_180'
                         ? 'animate-bg-rotate-180'
                         : !player.preferences.reducedMotion && stageBg.motionEffect === 'PAN_SWAY'
@@ -1445,7 +1486,7 @@ const CosmeticDetailModal: React.FC<CosmeticDetailModalProps> = ({
                     }`}
                   />
                 )}
-                <div className="relative z-10 w-full max-w-xs rounded-2xl border border-[#F5C451]/45 bg-[#061D15]/75 backdrop-blur-xs p-5 flex flex-col items-center gap-3 shadow-2xl">
+                <div className="relative z-10 w-full max-w-xs rounded-2xl border border-[#F5C451]/45 bg-[#061D15]/90 p-5 flex flex-col items-center gap-3 shadow-2xl">
                   <div className="flex items-center justify-center -space-x-2">
                     <div className="w-11 h-14 rounded-lg border border-[#E2EAEB] bg-[#FDFBF4] p-1 shadow -rotate-6">
                       <TileArtwork face={PREVIEW_FACE_LOTUS} inkPrimary="#111827" />
@@ -1500,7 +1541,7 @@ const CosmeticDetailModal: React.FC<CosmeticDetailModalProps> = ({
                   onClick={onToggleLivePreview}
                   className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
                     isLivePreviewing
-                      ? 'bg-[#D4AF37]/25 border-[#D4AF37] text-[#FDE047]'
+                      ? 'bg-[#F5C451]/20 border-[#FDE047]/75 text-[#FDE047]'
                       : 'bg-[#1A2D24] hover:bg-[#233D31] border-white/15 text-[#F4EFE4]'
                   }`}
                 >
@@ -1514,41 +1555,41 @@ const CosmeticDetailModal: React.FC<CosmeticDetailModalProps> = ({
           {/* Item Metadata */}
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="px-2.5 py-0.5 rounded-md bg-white/8 text-[11px] font-medium text-[#E6DFD1]">
+              <span className="px-2.5 py-0.5 rounded-full bg-white/8 border border-white/12 text-[11px] font-semibold text-[#A7F3D0]">
                 {categoryLabel}
               </span>
-              <span className="px-2.5 py-0.5 rounded-md bg-[#D4AF37]/15 border border-[#D4AF37]/30 text-[11px] font-semibold text-[#F5C451]">
+              <span className="px-2.5 py-0.5 rounded-full bg-[#F5C451]/18 border border-[#F5C451]/50 text-[11px] font-bold text-[#FDE047]">
                 {rarityLabel}
               </span>
               {equipped ? (
-                <span className="px-2.5 py-0.5 rounded-md bg-[#1A2822] border border-[#2E8B6E]/55 text-[11px] font-semibold text-[#8CE0B8]">
+                <span className="px-2.5 py-0.5 rounded-full bg-[#133A29] border border-[#34D399]/55 text-[11px] font-semibold text-[#6EE7B7]">
                   {t.equipped}
                 </span>
               ) : owned ? (
-                <span className="px-2.5 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/35 text-[11px] font-semibold text-emerald-300">
+                <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/18 border border-emerald-400/40 text-[11px] font-semibold text-emerald-300">
                   {t.owned}
                 </span>
               ) : (
-                <span className="px-2.5 py-0.5 rounded-md bg-white/6 border border-white/10 text-[11px] text-[#ABA395]">
+                <span className="px-2.5 py-0.5 rounded-full bg-white/6 border border-white/12 text-[11px] text-[#B8D8C8]">
                   {t.availableToUnlock}
                 </span>
               )}
             </div>
 
-            <h3 className="font-display text-2xl font-semibold text-[#F4EFE4]">
+            <h3 className="font-display text-2xl font-bold text-[#FDFBF4]">
               {lang === 'ar' ? item.nameAr : item.nameEn}
             </h3>
-            <p className="text-sm text-[#C4BCB0] leading-relaxed">
+            <p className="text-sm text-[#C7E2D4] leading-relaxed">
               {lang === 'ar' ? item.descAr : item.descEn}
             </p>
           </div>
 
           {detailNotice && (
             <div
-              className={`rounded-xl border p-3.5 text-xs flex items-start gap-2.5 ${
+              className={`rounded-2xl border p-3.5 text-xs flex items-start gap-2.5 ${
                 detailNotice.tone === 'SUCCESS'
-                  ? 'bg-[#172821] border-[#2E8B6E]/50 text-[#8CE0B8]'
-                  : 'bg-[#2B1B1B] border-[#EF4444]/45 text-[#FCA5A5]'
+                  ? 'bg-[#103326] border-[#34D399]/55 text-[#A7F3D0]'
+                  : 'bg-[#2B1717] border-[#EF4444]/50 text-[#FCA5A5]'
               }`}
             >
               {detailNotice.tone === 'SUCCESS' ? (
@@ -1562,22 +1603,22 @@ const CosmeticDetailModal: React.FC<CosmeticDetailModalProps> = ({
 
           {/* Action Area */}
           {equipped ? (
-            <div className="rounded-xl bg-[#1A2822] border border-[#2E8B6E]/45 py-3 px-4 text-center text-sm font-semibold text-[#8CE0B8]">
+            <div className="rounded-2xl bg-[#133A29]/90 border border-[#34D399]/50 py-3 px-4 text-center text-sm font-bold text-[#6EE7B7]">
               {t.equipped}
             </div>
           ) : owned ? (
             <button
               type="button"
               onClick={() => onEquip(item.id)}
-              className="w-full py-3 rounded-xl bg-[#D4AF37] hover:bg-[#E1BE4C] text-[#141310] font-semibold text-sm transition-colors"
+              className="w-full py-3 rounded-2xl bg-gradient-to-b from-[#FDE047] via-[#F5C451] to-[#D97706] hover:brightness-105 text-[#141310] font-bold text-sm transition"
             >
               {t.equip}
             </button>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {/* METHOD A: Watch 3 Verified Rewarded Ads */}
               {item.adUnlockable && (
-                <div className="rounded-xl bg-[#1D212B] border border-[#D4AF37]/30 p-4 flex flex-col justify-between gap-3">
+                <div className="rounded-2xl bg-gradient-to-br from-[#142922]/95 to-[#0B1915]/98 border border-[#F5C451]/35 p-4 flex flex-col justify-between gap-3">
                   <div className="space-y-2">
                     <div className="flex items-center justify-between gap-2 text-xs font-semibold text-[#F5C451]">
                       <span>{t.methodATitle}</span>
@@ -1603,16 +1644,16 @@ const CosmeticDetailModal: React.FC<CosmeticDetailModalProps> = ({
                     type="button"
                     disabled={adBusy}
                     onClick={() => void handleWatchVerifiedAd()}
-                    className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg bg-[#262D3B] hover:bg-[#313A4B] disabled:opacity-50 border border-[#D4AF37]/40 text-xs font-semibold text-[#F4EFE4] transition-colors"
+                    className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-[#134E5E]/90 hover:brightness-110 disabled:opacity-50 border border-[#67E8F9]/50 text-xs font-semibold text-[#ECFEFF] transition"
                   >
                     {adBusy ? (
                       <>
-                        <Loader2 className="w-4 h-4 animate-spin text-[#D4AF37]" />
+                        <Loader2 className="w-4 h-4 animate-spin text-[#67E8F9]" />
                         <span>{adPhaseLabel}</span>
                       </>
                     ) : (
                       <>
-                        <Tv className="w-4 h-4 text-[#D4AF37]" />
+                        <Tv className="w-4 h-4 text-[#67E8F9]" />
                         <span>
                           {t.watchAdProgress} ({formatLocalizedNumber(pricing.adsWatched, lang)}/
                           {formatLocalizedNumber(pricing.adsRequired, lang)})
@@ -1624,10 +1665,10 @@ const CosmeticDetailModal: React.FC<CosmeticDetailModalProps> = ({
               )}
 
               {/* METHOD B: 100 Gems with Verified-Ad Discount Formula */}
-              <div className="rounded-xl bg-[#1D212B] border border-white/12 p-4 flex flex-col justify-between gap-3">
+              <div className="rounded-2xl bg-gradient-to-br from-[#142922]/95 to-[#0B1915]/98 border border-white/12 p-4 flex flex-col justify-between gap-3">
                 <div className="space-y-1.5 text-xs">
-                  <div className="font-semibold text-[#F4EFE4]">{t.methodBTitle}</div>
-                  <div className="flex items-center justify-between text-[#A8A092]">
+                  <div className="font-bold text-[#FEF3C7]">{t.methodBTitle}</div>
+                  <div className="flex items-center justify-between text-[#A8D5BD]">
                     <span>{t.originalPrice}</span>
                     <span
                       className={`font-mono-tabular ${
@@ -1661,12 +1702,12 @@ const CosmeticDetailModal: React.FC<CosmeticDetailModalProps> = ({
                   onClick={handleAttemptPurchase}
                   className={`w-full inline-flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg text-xs font-semibold transition-colors ${
                     pricing.remainingPrice === 0 || canAfford
-                      ? 'bg-[#D4AF37] hover:bg-[#E1BE4C] text-[#141310]'
+                      ? 'bg-gradient-to-b from-[#FDE047] to-[#D97706] hover:brightness-105 text-[#141310]'
                       : 'bg-white/8 hover:bg-white/14 border border-white/15 text-[#D6CEC0]'
                   }`}
                 >
                   {pricing.remainingPrice > 0 && !canAfford && (
-                    <Lock className="w-3.5 h-3.5 text-[#D4AF37]" />
+                    <Lock className="w-3.5 h-3.5 text-[#F5C451]" />
                   )}
                   <Gem className="w-3.5 h-3.5" />
                   <span>
@@ -1708,13 +1749,18 @@ interface StoreModalProps {
   ) => void;
   onAdProgressCosmetic: (itemId: string, adNonce: string) => void;
   onRewardedAdGems: (adNonce: string) => void;
+  onRewardedAdAssist?: (adNonce: string, assistType: 'HINT' | 'UNDO' | 'SHUFFLE') => void;
   onPurchaseDailyAid: (skuId: string) => { success: boolean; reason?: string };
   onPurchaseGemGiftBox: (giftId: string) => {
     success: boolean;
     gemsWon: number;
+    item?: ShopGiftBoxItem;
     reason?: string;
   };
   onVerifiedBillingPurchase: (productId: string, txId: string) => void;
+  reducedMotion?: boolean;
+  onApplyTilePack?: (pack: TileMaterialPack) => void;
+  onUpdateCustomColor?: (hex: string | null) => void;
   onClose: () => void;
 }
 
@@ -1731,7 +1777,7 @@ export const StoreModal: React.FC<StoreModalProps> = ({
   t,
   lang,
   player,
-  initialTab = 'COSMETICS',
+  initialTab = 'TILE_PACKS',
   inGameplayScreen = false,
   previewItemId,
   onPreview,
@@ -1741,22 +1787,51 @@ export const StoreModal: React.FC<StoreModalProps> = ({
   onSelectSoundPack,
   onAdProgressCosmetic,
   onRewardedAdGems,
+  onRewardedAdAssist,
   onPurchaseDailyAid,
   onPurchaseGemGiftBox,
   onVerifiedBillingPurchase,
+  reducedMotion = false,
+  onApplyTilePack,
+  onUpdateCustomColor,
   onClose,
 }) => {
   const [activeTab, setActiveTab] = useState<StoreSectionTab>(initialTab);
   const [filter, setFilter] = useState<StoreFilter>('ALL');
-  const [sfxFilter, setSfxFilter] = useState<'TOUCH' | 'CRUSH'>('TOUCH');
+  const [previewPulseMap, setPreviewPulseMap] = useState<Record<string, number>>({});
   const [watchingGemAd, setWatchingGemAd] = useState(false);
+  const [watchingAssistAd, setWatchingAssistAd] = useState<'HINT' | 'UNDO' | 'SHUFFLE' | null>(null);
+  const [previewPack, setPreviewPack] = useState<TileMaterialPack | null>(null);
+  const [previewPackPulse, setPreviewPackPulse] = useState(1);
+  const [luckyChestState, setLuckyChestState] = useState<{
+    reward: WinStreakChestReward;
+    gift: ShopGiftBoxItem;
+  } | null>(null);
   const [billingBusyId, setBillingBusyId] = useState<string | null>(null);
   const [storeNotice, setStoreNotice] = useState<{
     tone: 'ERROR' | 'SUCCESS';
     text: string;
   } | null>(null);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
+  const handleCardImgError = React.useCallback((id: string) => {
+    setFailedImages((prev) => (prev[id] ? prev : { ...prev, [id]: true }));
+  }, []);
+  const ownedCosmeticsSet = useMemo(
+    () => new Set(player.economy.ownedCosmetics),
+    [player.economy.ownedCosmetics]
+  );
+  const groupedCosmetics = useMemo(() => {
+    const map = new Map<CosmeticCategory, CosmeticItem[]>();
+    for (const cat of COSMETIC_CATEGORY_ORDER) {
+      map.set(
+        cat,
+        COSMETICS_CATALOG.filter((c) => c.category === cat)
+      );
+    }
+    return map;
+  }, []);
   const [detailItemId, setDetailItemId] = useState<string | null>(null);
+  const [heroBurstKey, setHeroBurstKey] = useState(0);
   const [livePulseKey, setLivePulseKey] = useState(0);
   const [shopPreviewEnabled, setShopPreviewEnabled] = useState(false);
   const [selectedShopBgId, setSelectedShopBgId] = useState<string>(
@@ -1883,6 +1958,38 @@ export const StoreModal: React.FC<StoreModalProps> = ({
     });
   };
 
+  const handleWatchRewardedAssist = async (assistType: 'HINT' | 'UNDO' | 'SHUFFLE') => {
+    if (watchingAssistAd || watchingGemAd || !onRewardedAdAssist) return;
+    setWatchingAssistAd(assistType);
+    setStoreNotice(null);
+    const result = await admobService.requestAndShowRewardedAd({
+      kind: 'ASSIST_REFILL',
+      assistType,
+    });
+    setWatchingAssistAd(null);
+
+    if (
+      result.earned &&
+      result.status === 'REWARD_EARNED' &&
+      result.target?.kind === 'ASSIST_REFILL' &&
+      result.target?.assistType === assistType
+    ) {
+      onRewardedAdAssist(result.nonce, assistType);
+      const assistName =
+        assistType === 'HINT' ? t.hint : assistType === 'UNDO' ? t.undo : t.shuffle;
+      setStoreNotice({
+        tone: 'SUCCESS',
+        text: `${t.adVerifiedBanner} (+1 ${assistName})`,
+      });
+      return;
+    }
+
+    setStoreNotice({
+      tone: 'ERROR',
+      text: lang === 'ar' ? result.messageAr : result.messageEn,
+    });
+  };
+
   const handleQuickPurchase = (item: CosmeticItem) => {
     const pricing = getCosmeticUnlockPricing(item, player.economy);
     if (player.economy.gems < pricing.remainingPrice) {
@@ -1919,6 +2026,25 @@ export const StoreModal: React.FC<StoreModalProps> = ({
       }
       const res = onPurchaseGemGiftBox(gift.id);
       if (res.success) {
+        if (gift.isMysteryGemRoll) {
+          soundEngine.playButtonTap();
+          const tier: WinStreakChestTier =
+            res.gemsWon >= 65 ? 'LEGENDARY' : res.gemsWon >= 55 ? 'EPIC' : 'RARE';
+          setStoreNotice(null);
+          setLuckyChestState({
+            gift,
+            reward: {
+              id: `lucky_${gift.id}_${Date.now()}`,
+              tier,
+              kind: 'GEMS_JACKPOT',
+              gems: res.gemsWon,
+              hints: gift.hints,
+              undos: gift.undos,
+              shuffles: gift.shuffles,
+            },
+          });
+          return;
+        }
         soundEngine.playGemDrop();
         setStoreNotice({
           tone: 'SUCCESS',
@@ -2032,7 +2158,7 @@ export const StoreModal: React.FC<StoreModalProps> = ({
               onEquip(livePreviewItem.id);
               onPreview(null);
             }}
-            className="px-4 py-2 rounded-xl bg-[#D4AF37] hover:bg-[#E1BE4C] text-xs font-semibold text-[#141310] transition-colors whitespace-nowrap"
+            className="px-4 py-2 rounded-xl bg-gradient-to-b from-[#FDE047] to-[#D97706] hover:brightness-105 text-xs font-bold text-[#141310] transition-all whitespace-nowrap"
           >
             {t.equip}
           </button>
@@ -2040,9 +2166,9 @@ export const StoreModal: React.FC<StoreModalProps> = ({
           <button
             type="button"
             onClick={() => handleQuickPurchase(livePreviewItem)}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap ${
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
               pricing.remainingPrice === 0 || canAfford
-                ? 'bg-[#D4AF37] hover:bg-[#E1BE4C] text-[#141310]'
+                ? 'bg-gradient-to-b from-[#FDE047] to-[#D97706] hover:brightness-105 text-[#141310]'
                 : 'bg-white/10 border border-white/15 text-[#D6CEC0]'
             }`}
           >
@@ -2070,11 +2196,11 @@ export const StoreModal: React.FC<StoreModalProps> = ({
       return (
         <div
           onClick={() => onPreview(null)}
-          className="fixed inset-0 z-50 bg-black/78 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5"
+          className="fixed inset-0 z-50 bg-black/84 flex items-center justify-center p-3 sm:p-5"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-xl rounded-2xl bg-gradient-to-b from-[#0E2B20] to-[#081A13] border border-[#D4AF37]/50 shadow-[0_24px_64px_rgba(0,0,0,0.78)] overflow-hidden flex flex-col"
+            className="w-full max-w-xl rounded-3xl bg-gradient-to-b from-[#112620]/98 via-[#0B1B17]/98 to-[#07120F]/99 border border-[#F5C451]/45 shadow-[0_24px_64px_rgba(0,0,0,0.78)] overflow-hidden flex flex-col"
           >
             {/* Clean Modal Header */}
             <div className="px-5 py-3.5 border-b border-white/10 flex items-center justify-between gap-3">
@@ -2130,7 +2256,7 @@ export const StoreModal: React.FC<StoreModalProps> = ({
     // Slim bottom-only control bar for HOME_WALLPAPER (full Home backdrop visible) or active Gameplay Board
     return (
       <div className="fixed inset-x-0 bottom-0 z-50 pointer-events-none p-4 pb-5 flex justify-center">
-        <div className="pointer-events-auto w-full max-w-2xl rounded-2xl bg-[#0B1F17]/95 backdrop-blur-md border border-[#D4AF37]/55 p-3.5 sm:px-5 flex flex-wrap items-center justify-between gap-3 shadow-2xl">
+        <div className="pointer-events-auto w-full max-w-2xl rounded-2xl bg-[#0B1B17]/97 border border-[#F5C451]/45 p-3.5 sm:px-5 flex flex-wrap items-center justify-between gap-3 shadow-2xl">
           <div className="min-w-0">
             <div className="text-[11px] font-medium text-[#F5C451]">
               {categoryBadgeText(livePreviewItem.category)} · {t.storePreviewingBanner}
@@ -2146,7 +2272,7 @@ export const StoreModal: React.FC<StoreModalProps> = ({
   }
 
   const renderCosmeticCard = (item: CosmeticItem) => {
-    const owned = player.economy.ownedCosmetics.includes(item.id);
+    const owned = ownedCosmeticsSet.has(item.id);
     const equipped = isEquipped(item);
     const pricing = getCosmeticUnlockPricing(item, player.economy);
     const canAfford = player.economy.gems >= pricing.remainingPrice;
@@ -2170,38 +2296,88 @@ export const StoreModal: React.FC<StoreModalProps> = ({
     return (
       <div
         key={item.id}
-        className={`group rounded-2xl border p-3.5 flex flex-col justify-between gap-3 transition-colors ${
-          shopPreviewEnabled
-            ? 'bg-[#151820]/84 backdrop-blur-sm'
-            : 'bg-[#1D2028]'
-        } ${
+        className={`store-card-cv group rounded-2xl border p-2.5 sm:p-3 flex flex-col justify-between gap-2 transition-colors duration-150 ${
           isSelectedForShopOverlay
-            ? 'border-[#F5C451] ring-1 ring-[#F5C451]/60'
+            ? 'bg-gradient-to-br from-[#F5C451]/18 via-[#14372B]/92 to-[#0B221B]/96 border-[#FDE047] ring-1 ring-[#FDE047]/60'
             : equipped
-              ? 'border-[#34D399]/60'
-              : 'border-white/10 hover:border-[#D4AF37]/45'
+              ? 'bg-gradient-to-br from-[#F5C451]/16 via-[#14372B]/90 to-[#0B221B]/95 border-[#FDE047]/75'
+              : 'bg-gradient-to-br from-[#142922]/90 to-[#0B1915]/94 hover:from-[#1B382F]/95 border-white/12 hover:border-[#34D399]/50'
         }`}
       >
-        {/* Unboxed Quiet Typographic Header */}
-        <div className="flex items-center justify-between gap-2 text-[11px] px-0.5">
-          <span className="text-[#ABA395] font-medium truncate">
-            {rarityText(item.rarity)}
-            {item.motionEffect ? ` · ${t.animatedWallpaperBadge}` : ''}
+        {/* Minimalist Top Bar: Rarity / NEW + Status or Price */}
+        <div className="flex items-center justify-between gap-1 text-[10px] px-0.5 min-w-0">
+          <span className="inline-flex items-center gap-1 min-w-0">
+            <span className="text-[#A8D5BD] font-semibold truncate">
+              {rarityText(item.rarity)}
+            </span>
+            {NEW_STORE_ITEM_IDS.has(item.id) && (
+              <span className="px-1.5 py-0.5 rounded-full bg-[#10B981]/25 border border-[#34D399]/60 text-[8px] font-extrabold text-[#6EE7B7] shrink-0 leading-none">
+                {lang === 'ar' || lang === 'ku' ? 'جديد' : 'NEW'}
+              </span>
+            )}
           </span>
           {equipped ? (
-            <span className="font-semibold text-[#6CD4A0]">{t.equipped}</span>
+            <span className="px-1.5 py-0.5 rounded-full bg-[#F5C451]/18 border border-[#F5C451]/50 text-[9px] font-bold text-[#FDE047] shrink-0">
+              {t.equipped}
+            </span>
           ) : owned ? (
-            <span className="font-medium text-[#E5C158]">{t.owned}</span>
+            <span className="px-1.5 py-0.5 rounded-full bg-white/8 text-[9px] font-semibold text-[#A7F3D0] shrink-0">
+              {t.owned}
+            </span>
           ) : (
-            <span className="font-mono-tabular text-[#D4AF37] font-semibold">
+            <span className="inline-flex items-center gap-0.5 font-mono-tabular text-[#FDE68A] font-bold shrink-0">
+              <Gem className="w-2.5 h-2.5 text-[#FDE047]" />
               {pricing.remainingPrice === 0
                 ? t.freeWithDiscount
-                : `${formatLocalizedNumber(pricing.remainingPrice, lang)} ${t.gems}`}
+                : formatLocalizedNumber(pricing.remainingPrice, lang)}
             </span>
           )}
         </div>
 
-        {/* Clickable Artwork -> Updates Live Shop Overlay when Preview Toggle is ON, or Opens Details */}
+        {/* Clickable Artwork -> Updates Live Shop Overlay / Triggers Burst Preview / Opens Details */}
+        <button
+          type="button"
+          onClick={() => {
+            if (item.category === 'MATCH_EFFECT' || item.category === 'PARTICLE_EFFECT') {
+              soundEngine.unlock();
+              soundEngine.playStarPop(2);
+              setPreviewPulseMap((prev) => ({
+                ...prev,
+                [item.id]: (prev[item.id] ?? 0) + 1,
+              }));
+            } else if (isShopOverlayCategory && shopPreviewEnabled) {
+              soundEngine.playButtonTap();
+              selectForShopOverlay(true);
+            } else {
+              setDetailItemId(item.id);
+            }
+          }}
+          onMouseEnter={() => {
+            if (
+              (item.category === 'MATCH_EFFECT' || item.category === 'PARTICLE_EFFECT') &&
+              typeof window !== 'undefined' &&
+              window.matchMedia?.('(hover: hover)').matches
+            ) {
+              setPreviewPulseMap((prev) => ({
+                ...prev,
+                [item.id]: (prev[item.id] ?? 0) + 1,
+              }));
+            }
+          }}
+          className="text-start focus:outline-none"
+          aria-label={`${t.inspectDesign}: ${lang === 'ar' ? item.nameAr : item.nameEn}`}
+        >
+          <StoreCardVisual
+            item={item}
+            imgBroken={imgBroken}
+            onImgError={handleCardImgError}
+            lang={lang}
+            pulseKey={previewPulseMap[item.id] ?? 0}
+            compact
+          />
+        </button>
+
+        {/* Clean Single-Line Title (full description lives in Inspect modal) */}
         <button
           type="button"
           onClick={() => {
@@ -2212,51 +2388,15 @@ export const StoreModal: React.FC<StoreModalProps> = ({
               setDetailItemId(item.id);
             }
           }}
-          className="text-start focus:outline-none"
-          aria-label={`${t.inspectDesign}: ${lang === 'ar' ? item.nameAr : item.nameEn}`}
+          className="text-start font-bold text-xs sm:text-[13px] text-[#FDFBF4] hover:text-[#FDE047] transition-colors truncate px-0.5 w-full"
         >
-          <StoreCardVisual
-            item={item}
-            imgBroken={imgBroken}
-            onImgError={() =>
-              setFailedImages((prev) => ({ ...prev, [item.id]: true }))
-            }
-            lang={lang}
-          />
+          {lang === 'ar' ? item.nameAr : item.nameEn}
         </button>
 
-        {/* Item Title & Description */}
-        <div className="space-y-1 flex-1 px-0.5">
-          <button
-            type="button"
-            onClick={() => {
-              if (isShopOverlayCategory && shopPreviewEnabled) {
-                soundEngine.playButtonTap();
-                selectForShopOverlay(true);
-              } else {
-                setDetailItemId(item.id);
-              }
-            }}
-            className="text-start font-semibold text-sm text-[#F4EFE4] hover:text-[#F5C451] transition-colors block w-full"
-          >
-            {lang === 'ar' ? item.nameAr : item.nameEn}
-          </button>
-          <p className="text-xs text-[#A8A092] leading-relaxed line-clamp-2">
-            {lang === 'ar' ? item.descAr : item.descEn}
-          </p>
-        </div>
-
-        {/* Compact Ad Progress if unowned */}
+        {/* Slim Ad Progress Bar if unowned */}
         {!owned && item.adUnlockable && (
-          <div className="rounded-lg bg-[#14171D] border border-white/8 px-2.5 py-2 space-y-1 text-[10px]">
-            <div className="flex items-center justify-between text-[#C4BCB0]">
-              <span>{t.adProgressLabel}</span>
-              <span className="font-mono-tabular text-[#8CE0B8]">
-                {formatLocalizedNumber(pricing.adsWatched, lang)}/
-                {formatLocalizedNumber(pricing.adsRequired, lang)}
-              </span>
-            </div>
-            <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
+          <div className="flex items-center gap-1.5 px-0.5">
+            <div className="flex-1 h-1 rounded-full bg-white/10 overflow-hidden">
               <div
                 className="h-full bg-gradient-to-r from-[#34D399] to-[#F5C451] transition-all duration-300"
                 style={{
@@ -2267,10 +2407,13 @@ export const StoreModal: React.FC<StoreModalProps> = ({
                 }}
               />
             </div>
+            <span className="text-[9px] font-mono-tabular text-[#6EE7B7] shrink-0">
+              {formatLocalizedNumber(pricing.adsWatched, lang)}/{formatLocalizedNumber(pricing.adsRequired, lang)}
+            </span>
           </div>
         )}
 
-        {/* Card Footer: Live Preview + Details + Equip/Unlock */}
+        {/* One-Hand-Friendly Compact Footer */}
         <div className="flex items-center gap-1.5 pt-0.5">
           <button
             type="button"
@@ -2283,34 +2426,28 @@ export const StoreModal: React.FC<StoreModalProps> = ({
                 onPreview(item.id);
               }
             }}
-            className={`inline-flex items-center justify-center gap-1 px-2.5 py-2 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+            className={`w-8 h-8 sm:w-auto sm:px-2.5 rounded-xl inline-flex items-center justify-center gap-1 text-[10px] font-semibold transition-colors shrink-0 ${
               isSelectedForShopOverlay
-                ? 'bg-[#D4AF37]/25 border border-[#D4AF37] text-[#FDE047]'
-                : 'bg-white/8 hover:bg-white/15 text-[#E6DFD1]'
+                ? 'bg-[#F5C451]/22 border border-[#FDE047] text-[#FDE047]'
+                : 'bg-white/8 hover:bg-white/14 border border-white/12 text-[#D1FAE5]'
             }`}
             title={t.storePreviewLiveBtn}
+            aria-label={t.storePreviewLiveBtn}
           >
-            <Eye className="w-3.5 h-3.5 text-[#F5C451]" />
-            <span>{t.storePreviewLiveBtn}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setDetailItemId(item.id)}
-            className="px-2.5 py-2 rounded-lg bg-white/6 hover:bg-white/12 text-xs font-medium text-[#C4BCB0] transition-colors whitespace-nowrap shrink-0"
-          >
-            {t.storeInspectBtn}
+            <Eye className="w-3.5 h-3.5 text-[#FDE047]" />
+            <span className="hidden sm:inline">{t.storePreviewLiveBtn}</span>
           </button>
 
           {equipped ? (
-            <span className="flex-1 text-center py-2 rounded-lg bg-[#1A2822] border border-[#2E8B6E]/45 text-xs font-medium text-[#8CE0B8]">
-              {t.equipped}
+            <span className="flex-1 h-8 inline-flex items-center justify-center gap-1 rounded-xl bg-[#133A29] border border-[#34D399]/50 text-[10px] sm:text-[11px] font-bold text-[#6EE7B7]">
+              <Check className="w-3.5 h-3.5 stroke-[2.8]" />
+              <span>{t.equipped}</span>
             </span>
           ) : owned ? (
             <button
               type="button"
               onClick={() => onEquip(item.id)}
-              className="flex-1 py-2 rounded-lg bg-[#D4AF37] hover:bg-[#E1BE4C] text-xs font-semibold text-[#141310] transition-colors"
+              className="flex-1 h-8 rounded-xl bg-gradient-to-b from-[#FDE047] to-[#D97706] hover:brightness-105 text-[10px] sm:text-[11px] font-bold text-[#141310] transition"
             >
               {t.equip}
             </button>
@@ -2318,14 +2455,14 @@ export const StoreModal: React.FC<StoreModalProps> = ({
             <button
               type="button"
               onClick={() => handleQuickPurchase(item)}
-              className={`flex-1 inline-flex items-center justify-center gap-1 py-2 px-2.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+              className={`flex-1 h-8 inline-flex items-center justify-center gap-1 px-2 rounded-xl text-[10px] sm:text-[11px] font-bold transition whitespace-nowrap ${
                 pricing.remainingPrice === 0 || canAfford
-                  ? 'bg-[#D4AF37] hover:bg-[#E1BE4C] text-[#141310]'
-                  : 'bg-white/8 hover:bg-white/14 border border-white/15 text-[#D6CEC0]'
+                  ? 'bg-gradient-to-b from-[#FDE047] to-[#D97706] hover:brightness-105 text-[#141310]'
+                  : 'bg-white/8 hover:bg-white/14 border border-white/15 text-[#D1FAE5]'
               }`}
             >
               {pricing.remainingPrice > 0 && !canAfford && (
-                <Lock className="w-3 h-3 text-[#D4AF37]" />
+                <Lock className="w-3 h-3 text-[#FDE047]" />
               )}
               <span>
                 {pricing.remainingPrice === 0
@@ -2361,45 +2498,44 @@ export const StoreModal: React.FC<StoreModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/84 flex items-center justify-center p-3 sm:p-4 overflow-hidden"
+      onClick={onClose}
+      className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-3 sm:p-5 overflow-hidden"
       style={
-        shopPreviewEnabled
+        shopPreviewEnabled && activeTab === 'COSMETICS'
           ? { background: activeShopBgItem.boardGradient }
           : undefined
       }
     >
       {/* Real-Time Full-Backdrop Selected Background Overlay */}
-      {shopPreviewEnabled && activeShopBgItem.boardImage && (
+      {shopPreviewEnabled && activeTab === 'COSMETICS' && activeShopBgItem.boardImage && (
         <div
           aria-hidden="true"
           className="fixed inset-0 overflow-hidden pointer-events-none"
         >
           <img
+            decoding="async"
+            loading="lazy"
             src={activeShopBgItem.boardImage}
             alt=""
             referrerPolicy="no-referrer"
-            className={`w-full h-full object-cover opacity-75 ${
-              activeShopBgItem.motionEffect === 'ROTATE_180'
-                ? 'animate-bg-rotate-180'
-                : activeShopBgItem.motionEffect === 'PAN_SWAY'
-                  ? 'animate-bg-pan-sway'
-                  : activeShopBgItem.motionEffect === 'BREATHE_DRIFT'
-                    ? 'animate-bg-breathe-drift'
-                    : ''
-            }`}
+            className="w-full h-full object-cover opacity-75"
           />
           <div className="absolute inset-0 bg-black/35" />
         </div>
       )}
 
-      <div
-        className={`relative z-10 w-full max-w-5xl max-h-[92vh] rounded-2xl border flex flex-col overflow-hidden shadow-2xl transition-colors ${
-          shopPreviewEnabled
-            ? 'bg-[#101318]/78 backdrop-blur-md'
-            : 'bg-[#16181E] border-[#D4AF37]/35'
+      <motion.div
+        onClick={(e) => e.stopPropagation()}
+        initial={reducedMotion ? false : { opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+        className={`relative z-10 w-full max-w-2xl max-h-[90vh] rounded-3xl border flex flex-col overflow-hidden shadow-[0_24px_56px_rgba(0,0,0,0.78)] transition-colors ${
+          shopPreviewEnabled && activeTab === 'COSMETICS'
+            ? 'bg-[#0B1B17]/90'
+            : 'bg-gradient-to-b from-[#112620]/98 via-[#0B1B17]/98 to-[#07120F]/99 border-[#F5C451]/45'
         }`}
         style={
-          shopPreviewEnabled
+          shopPreviewEnabled && activeTab === 'COSMETICS'
             ? {
                 borderColor: `${activeShopBoardItem.previewAccent}AA`,
                 boxShadow: `0 24px 64px rgba(0,0,0,0.75), inset 0 0 0 1px ${activeShopBoardItem.previewAccent}33`,
@@ -2408,7 +2544,7 @@ export const StoreModal: React.FC<StoreModalProps> = ({
         }
       >
         {/* Real-Time Overlaid Background + Board Theme Layer Inside the Shop Itself */}
-        {shopPreviewEnabled && (
+        {shopPreviewEnabled && activeTab === 'COSMETICS' && (
           <div
             aria-hidden="true"
             className="absolute inset-0 pointer-events-none overflow-hidden"
@@ -2416,22 +2552,16 @@ export const StoreModal: React.FC<StoreModalProps> = ({
           >
             {activeShopBgItem.boardImage && (
               <img
+                decoding="async"
+                loading="lazy"
                 src={activeShopBgItem.boardImage}
                 alt=""
                 referrerPolicy="no-referrer"
-                className={`absolute inset-0 w-full h-full object-cover opacity-40 ${
-                  activeShopBgItem.motionEffect === 'ROTATE_180'
-                    ? 'animate-bg-rotate-180'
-                    : activeShopBgItem.motionEffect === 'PAN_SWAY'
-                      ? 'animate-bg-pan-sway'
-                      : activeShopBgItem.motionEffect === 'BREATHE_DRIFT'
-                        ? 'animate-bg-breathe-drift'
-                        : ''
-                }`}
+                className="absolute inset-0 w-full h-full object-cover opacity-40"
               />
             )}
             <div
-              className="absolute inset-3 sm:inset-5 rounded-xl border-2 overflow-hidden opacity-70"
+              className="absolute inset-3 sm:inset-5 rounded-2xl border-2 overflow-hidden opacity-70"
               style={{
                 background: activeShopBoardItem.boardGradient,
                 borderColor: `${activeShopBoardItem.previewAccent}77`,
@@ -2439,6 +2569,8 @@ export const StoreModal: React.FC<StoreModalProps> = ({
             >
               {activeShopBoardItem.boardImage && (
                 <img
+                  decoding="async"
+                  loading="lazy"
                   src={activeShopBoardItem.boardImage}
                   alt=""
                   referrerPolicy="no-referrer"
@@ -2450,105 +2582,53 @@ export const StoreModal: React.FC<StoreModalProps> = ({
                 accent={activeShopBoardItem.previewAccent}
               />
             </div>
-            <div className="absolute inset-0 bg-[#0B0E12]/52" />
+            <div className="absolute inset-0 bg-[#071913]/60" />
           </div>
         )}
 
-        {/* Clean Header: Standardized Top-Start BackButton + Brand + Controls */}
-        <div className="relative z-10 px-4 sm:px-6 py-3.5 border-b border-white/10 flex flex-wrap items-center justify-between gap-3 shrink-0 bg-[#12151B]/70 backdrop-blur-sm">
-          <div className="flex items-center gap-2.5 min-w-0">
+        {/* Standardized Header matching TilePacksModal exactly */}
+        <header className="relative z-10 px-4 sm:px-5 py-3.5 border-b border-white/10 bg-gradient-to-r from-[#133329]/85 via-[#0E261F]/85 to-[#133329]/85 flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
             <BackButton
               lang={lang}
               label={t.backBtnLabel}
               onClick={onClose}
-              size="sm"
-              tone="gold"
+              tone="emerald"
             />
-            <div className="w-9 h-9 rounded-full bg-gradient-to-b from-[#9333EA]/40 to-[#581C87]/70 border border-[#E879F9]/55 text-[#F5D0FE] flex items-center justify-center shrink-0">
-              <Palette className="w-4 h-4" />
+            <div className="w-10 h-10 rounded-full bg-gradient-to-b from-[#9333EA]/45 to-[#581C87]/75 border border-[#E879F9]/60 text-[#F5D0FE] inline-flex items-center justify-center shrink-0 shadow-[0_0_16px_rgba(232,121,249,0.28),inset_0_1.5px_0_rgba(255,255,255,0.3)]">
+              <Palette className="w-5 h-5" />
             </div>
             <div className="min-w-0">
-              <h2 className="font-display text-lg sm:text-xl font-semibold text-[#F4EFE4] truncate">
-                {t.store}
+              <h2 className="font-display text-lg sm:text-xl font-bold text-[#FDFBF4] truncate">
+                {activeTab === 'TILE_PACKS' ? t.tilePacksTitle : t.store}
               </h2>
-              <p className="text-[11px] text-[#9E9689] truncate">
-                {shopPreviewEnabled
-                  ? `${t.storeShopPreviewActiveHint} · ${t.storeShopPreviewBg}: ${lang === 'ar' ? activeShopBgItem.nameAr : activeShopBgItem.nameEn} · ${t.storeShopPreviewBoard}: ${lang === 'ar' ? activeShopBoardItem.nameAr : activeShopBoardItem.nameEn}`
-                  : isBrowserEnv
-                    ? t.adEnvironmentBrowserNote
-                    : t.adEnvironmentAndroidNote}
+              <p className="text-[11px] text-[#A8D5BD] truncate">
+                {activeTab === 'TILE_PACKS'
+                  ? t.tilePacksSubtitle
+                  : shopPreviewEnabled && activeTab === 'COSMETICS'
+                    ? `${t.storeShopPreviewBg}: ${lang === 'ar' ? activeShopBgItem.nameAr : activeShopBgItem.nameEn}`
+                    : isBrowserEnv
+                      ? t.adEnvironmentBrowserNote
+                      : t.adEnvironmentAndroidNote}
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button
-              type="button"
-              role="switch"
-              aria-checked={shopPreviewEnabled}
-              onClick={() => {
-                soundEngine.playButtonTap();
-                setShopPreviewEnabled((v) => !v);
-              }}
-              className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors whitespace-nowrap ${
-                shopPreviewEnabled
-                  ? 'bg-[#D4AF37] border-[#FDE047] text-[#141310] shadow'
-                  : 'bg-[#1F242E] hover:bg-[#28303D] border-white/15 text-[#F4EFE4]'
-              }`}
-            >
-              <Eye
-                className={`w-3.5 h-3.5 ${
-                  shopPreviewEnabled ? 'text-[#141310]' : 'text-[#F5C451]'
-                }`}
-              />
-              <span>{t.storeShopPreviewToggle}</span>
-              <span
-                aria-hidden="true"
-                className={`w-6 h-3.5 rounded-full p-0.5 flex items-center transition-colors ${
-                  shopPreviewEnabled ? 'bg-[#141310]/25 justify-end' : 'bg-white/15 justify-start'
-                }`}
-              >
-                <span
-                  className={`w-2.5 h-2.5 rounded-full ${
-                    shopPreviewEnabled ? 'bg-[#141310]' : 'bg-[#C4BCB0]'
-                  }`}
-                />
-              </span>
-            </button>
+          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#071913]/90 border border-[#F5C451]/45 text-xs sm:text-sm font-mono-tabular font-bold text-[#FDE68A] shrink-0">
+            <Gem className="w-4 h-4 text-[#FDE047]" />
+            {formatLocalizedNumber(player.economy.gems, lang)}
+          </span>
+        </header>
 
-            <button
-              type="button"
-              onClick={() => void handleWatchRewardedGems()}
-              disabled={watchingGemAd}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1F242E] hover:bg-[#28303D] disabled:opacity-50 border border-[#D4AF37]/35 text-xs font-medium text-[#F4EFE4] transition-colors whitespace-nowrap"
-            >
-              {watchingGemAd ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#D4AF37]" />
-              ) : (
-                <Tv className="w-3.5 h-3.5 text-[#D4AF37]" />
-              )}
-              <span>
-                {watchingGemAd ? t.adLoading : `+6 ${t.gems}`}
-              </span>
-            </button>
-
-            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#111318] border border-[#D4AF37]/35 text-xs sm:text-sm font-mono-tabular text-[#E5C158]">
-              <Gem className="w-4 h-4" />
-              {formatLocalizedNumber(player.economy.gems, lang)}
-            </span>
-          </div>
-        </div>
-
-        {/* Organized Top Department Navigation */}
-        <div
-          className={`relative z-10 px-5 sm:px-6 py-2.5 border-b border-white/10 grid grid-cols-2 sm:grid-cols-4 gap-2 shrink-0 ${
-            shopPreviewEnabled ? 'bg-[#111318]/72 backdrop-blur-sm' : 'bg-[#111318]'
-          }`}
+        {/* Unified Always-Visible Tab Navigation (Tile Packs + Store Sections) */}
+        <nav
+          aria-label={t.store}
+          className="relative z-10 px-3.5 sm:px-5 py-2.5 border-b border-[#34D399]/20 bg-[#081A14] grid grid-cols-2 sm:grid-cols-4 gap-2 shrink-0"
         >
           {(
             [
+              { id: 'TILE_PACKS' as const, label: t.settingsTabTilePacks, icon: Layers },
               { id: 'COSMETICS' as const, label: t.storeTabCosmetics, icon: Palette },
-              { id: 'SOUND_EFFECTS' as const, label: t.storeTabSoundEffects, icon: Volume2 },
               { id: 'AIDS_GIFTS' as const, label: t.storeTabAidsGifts, icon: Gift },
               { id: 'GEM_PACKS' as const, label: t.storeTabGemPacks, icon: Gem },
             ]
@@ -2559,28 +2639,68 @@ export const StoreModal: React.FC<StoreModalProps> = ({
               <button
                 key={tab.id}
                 type="button"
-                onClick={() => setActiveTab(tab.id)}
-                className={`inline-flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap ${
+                aria-pressed={selected}
+                onClick={() => {
+                  soundEngine.unlock();
+                  soundEngine.playButtonTap();
+                  setActiveTab(tab.id);
+                }}
+                className={`min-h-[44px] sm:min-h-[46px] px-2.5 py-2 rounded-xl flex items-center justify-center gap-2 text-center text-[13px] sm:text-[13.5px] font-extrabold leading-tight transition border ${
                   selected
-                    ? 'bg-[#D4AF37] text-[#141310] shadow'
-                    : 'bg-[#1B1E26] text-[#C4BCB0] hover:text-[#F4EFE4] border border-white/8'
+                    ? 'bg-gradient-to-b from-[#FDE047] via-[#F5C451] to-[#D97706] border-[#FEF08A] text-[#11130F] shadow-[0_4px_14px_rgba(245,196,81,0.3)]'
+                    : 'bg-[#123127] hover:bg-[#194235] border-[#34D399]/28 hover:border-[#F5C451]/45 text-[#EEFBF4]'
                 }`}
               >
-                <Icon className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">{tab.label}</span>
+                <Icon
+                  className={`w-4 h-4 shrink-0 ${selected ? 'text-[#11130F]' : 'text-[#FDE047]'}`}
+                />
+                <span>{tab.label}</span>
               </button>
             );
           })}
-        </div>
+        </nav>
 
-        {/* Sub-filter bar + Role Explanation when browsing Cosmetics */}
+        {/* Sub-filter bar + Live Preview & Ad Gems toolbar when browsing Cosmetics */}
         {activeTab === 'COSMETICS' && (
-          <div
-            className={`relative z-10 px-5 sm:px-6 py-2.5 border-b border-white/8 space-y-2 shrink-0 ${
-              shopPreviewEnabled ? 'bg-[#12141A]/70 backdrop-blur-sm' : 'bg-[#12141A]'
-            }`}
-          >
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          <div className="relative z-10 px-3.5 sm:px-5 py-2.5 border-b border-white/12 bg-[#0C211A] space-y-2 shrink-0">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <p className="text-xs font-semibold text-[#C6E8D5] flex-1 min-w-[140px]">
+                {filter === 'ALL' ? t.storeTapCardHint : categorySectionDesc(filter)}
+              </p>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={shopPreviewEnabled}
+                  onClick={() => {
+                    soundEngine.playButtonTap();
+                    setShopPreviewEnabled((v) => !v);
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border text-[11px] font-bold transition whitespace-nowrap ${
+                    shopPreviewEnabled
+                      ? 'bg-gradient-to-b from-[#FDE047] to-[#D97706] border-[#FEF08A]/70 text-[#141310]'
+                      : 'bg-white/10 hover:bg-white/16 border-white/18 text-[#E2F7EC]'
+                  }`}
+                >
+                  <Eye className={`w-3.5 h-3.5 ${shopPreviewEnabled ? 'text-[#141310]' : 'text-[#FDE047]'}`} />
+                  <span>{t.storeShopPreviewToggle}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleWatchRewardedGems()}
+                  disabled={watchingGemAd}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[#134E5E] hover:brightness-110 disabled:opacity-50 border border-[#67E8F9]/55 text-[11px] font-bold text-[#ECFEFF] transition whitespace-nowrap"
+                >
+                  {watchingGemAd ? (
+                    <Loader2 className="w-3 h-3 animate-spin text-[#67E8F9]" />
+                  ) : (
+                    <Tv className="w-3 h-3 text-[#67E8F9]" />
+                  )}
+                  <span>{watchingGemAd ? t.adLoading : `+6 ${t.gems}`}</span>
+                </button>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
               {(
                 [
                   'ALL',
@@ -2591,72 +2711,43 @@ export const StoreModal: React.FC<StoreModalProps> = ({
                   cat === 'ALL'
                     ? COSMETICS_CATALOG.length
                     : COSMETICS_CATALOG.filter((c) => c.category === cat).length;
+                const active = filter === cat;
                 return (
                   <button
                     key={cat}
                     type="button"
-                    onClick={() => setFilter(cat)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 ${
-                      filter === cat
-                        ? 'bg-[#D4AF37]/90 text-[#141310] font-semibold'
-                        : 'bg-[#1B1E26] text-[#C4BCB0] hover:text-[#F4EFE4] border border-white/8'
+                    aria-pressed={active}
+                    onClick={() => {
+                      soundEngine.playButtonTap();
+                      setFilter(cat);
+                    }}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-extrabold transition inline-flex items-center gap-1.5 border ${
+                      active
+                        ? 'bg-[#F5C451] border-[#FEF08A] text-[#141310] shadow-[0_2px_10px_rgba(245,196,81,0.28)]'
+                        : 'bg-[#102C22] hover:bg-[#173D30] border-white/18 hover:border-[#FDE047]/45 text-[#E5F7EE]'
                     }`}
                   >
                     <span>{cat === 'ALL' ? t.storeAllTypes : categoryBadgeText(cat)}</span>
-                    <span className="opacity-70 text-[10px] font-mono-tabular">
-                      ({formatLocalizedNumber(count, lang)})
+                    <span
+                      className={`px-1.5 py-0.5 rounded-md text-[10.5px] font-mono-tabular font-bold leading-none ${
+                        active ? 'bg-[#141310]/18 text-[#141310]' : 'bg-white/12 text-[#FDE68A]'
+                      }`}
+                    >
+                      {formatLocalizedNumber(count, lang)}
                     </span>
                   </button>
                 );
               })}
             </div>
-            <p className="text-[11px] text-[#9E9689]">
-              {filter === 'ALL' ? t.storeTapCardHint : categorySectionDesc(filter)}
-            </p>
-          </div>
-        )}
-
-        {/* Sub-filter bar when browsing Sound Effects */}
-        {activeTab === 'SOUND_EFFECTS' && (
-          <div
-            className={`relative z-10 px-5 sm:px-6 py-2.5 border-b border-white/8 flex flex-wrap items-center justify-between gap-2 shrink-0 ${
-              shopPreviewEnabled ? 'bg-[#12141A]/70 backdrop-blur-sm' : 'bg-[#12141A]'
-            }`}
-          >
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setSfxFilter('TOUCH')}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                  sfxFilter === 'TOUCH'
-                    ? 'bg-[#D4AF37]/90 text-[#141310]'
-                    : 'bg-[#1B1E26] text-[#C4BCB0] hover:text-[#F4EFE4] border border-white/8'
-                }`}
-              >
-                {t.pressSoundLabel} ({formatLocalizedNumber(TOUCH_SFX_PACKS.length, lang)})
-              </button>
-              <button
-                type="button"
-                onClick={() => setSfxFilter('CRUSH')}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                  sfxFilter === 'CRUSH'
-                    ? 'bg-[#D4AF37]/90 text-[#141310]'
-                    : 'bg-[#1B1E26] text-[#C4BCB0] hover:text-[#F4EFE4] border border-white/8'
-                }`}
-              >
-                {t.collisionSoundLabel} ({formatLocalizedNumber(CRUSH_SFX_PACKS.length, lang)})
-              </button>
-            </div>
-            <p className="text-[11px] text-[#9E9689]">{t.storeSfxSubtitle}</p>
           </div>
         )}
 
         {storeNotice && (
           <div
-            className={`relative z-10 mx-5 sm:mx-6 mt-3 px-4 py-2.5 rounded-xl border text-xs flex items-center gap-2 shrink-0 ${
+            className={`relative z-10 mx-4 sm:mx-5 mt-3 px-4 py-2.5 rounded-2xl border text-xs flex items-center gap-2 shrink-0 ${
               storeNotice.tone === 'SUCCESS'
-                ? 'bg-[#172821] border-[#2E8B6E]/50 text-[#8CE0B8]'
-                : 'bg-[#2B1B1B] border-[#EF4444]/45 text-[#FCA5A5]'
+                ? 'bg-[#103326] border-[#34D399]/55 text-[#A7F3D0]'
+                : 'bg-[#2B1717] border-[#EF4444]/50 text-[#FCA5A5]'
             }`}
           >
             {storeNotice.tone === 'SUCCESS' ? (
@@ -2668,240 +2759,370 @@ export const StoreModal: React.FC<StoreModalProps> = ({
           </div>
         )}
 
-        {/* TAB 1: COSMETICS (Grouped cleanly by section when ALL is active) */}
+        {/* TAB 0: PRESERVED INTEGRATED TILE PACKS (100% EXACT DESIGN) */}
+        {activeTab === 'TILE_PACKS' && onApplyTilePack && onUpdateCustomColor && (
+          <TilePacksPanel
+            t={t}
+            lang={lang}
+            preferences={player.preferences}
+            reducedMotion={reducedMotion}
+            onApplyTilePack={onApplyTilePack}
+            onUpdateCustomColor={onUpdateCustomColor}
+          />
+        )}
+
+        {/* TAB 1: COSMETICS (Hero Showcase + Complete Sets Carousel + Clean 2-Column Grid) */}
         {activeTab === 'COSMETICS' && (
-          <div className="relative z-10 p-5 sm:p-6 overflow-y-auto flex-1 space-y-8">
+          <div className="relative z-10 p-3.5 sm:p-5 overflow-y-auto overscroll-contain flex-1 space-y-5">
+            {/* A) Royal Gem Gallery Hero Showcase (Equipped Setup) */}
+            {filter === 'ALL' && (() => {
+              const eqTile = getCosmeticById(player.economy.equippedTileId);
+              const eqBoard = getCosmeticById(player.economy.equippedBoardId);
+              const eqEffect = getCosmeticById(player.economy.equippedEffectId);
+              const eqParticle = getCosmeticById(player.economy.equippedParticleId);
+              const eqTileFace = eqTile.tileFaceBg ?? '#FDFBF4';
+              const eqTileSide = eqTile.tileSideBg ?? '#BAC8D0';
+              const eqTileBorder = eqTile.tileBorderColor ?? '#E2EAEB';
+              const eqTileInk = eqTile.tileInkPrimary ?? '#111827';
+              const heroAccent = eqEffect.effectColor ?? '#F5C451';
+
+              return (
+                <div
+                  className="relative rounded-2xl border border-[#F5C451]/45 overflow-hidden shadow-[0_14px_34px_rgba(0,0,0,0.45)]"
+                  style={{ background: eqBoard.boardGradient }}
+                >
+                  <BoardPatternSvg patternId={eqBoard.boardPatternId} accent={eqBoard.previewAccent} />
+                  <div className="relative z-10 p-3.5 sm:p-4 bg-gradient-to-t from-[#06150F]/92 via-[#071A13]/65 to-[#071A13]/45 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="relative flex items-center justify-center shrink-0 w-24 h-16">
+                        <div
+                          className="w-10 h-14 rounded-lg border p-1 -rotate-6 flex items-center justify-center"
+                          style={{
+                            backgroundColor: eqTileFace,
+                            borderColor: eqTileBorder,
+                            boxShadow: `3px 3px 0 ${eqTileSide}, 0 6px 14px rgba(0,0,0,0.5)`,
+                          }}
+                        >
+                          <TileArtwork face={PREVIEW_FACE_HERON} inkPrimary={eqTileInk} isDarkFace={isHexColorDark(eqTileFace)} />
+                        </div>
+                        <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                          <MatchEffectArt effectId={eqEffect.id} color={heroAccent} pulseKey={heroBurstKey} large={false} />
+                        </div>
+                        <div
+                          className="w-10 h-14 rounded-lg border p-1 rotate-6 -ms-2 flex items-center justify-center"
+                          style={{
+                            backgroundColor: eqTileFace,
+                            borderColor: eqTileBorder,
+                            boxShadow: `3px 3px 0 ${eqTileSide}, 0 6px 14px rgba(0,0,0,0.5)`,
+                          }}
+                        >
+                          <TileArtwork face={PREVIEW_FACE_LOTUS} inkPrimary={eqTileInk} isDarkFace={isHexColorDark(eqTileFace)} />
+                        </div>
+                      </div>
+
+                      <div className="min-w-0 space-y-1">
+                        <div className="inline-flex items-center gap-1.5 text-[10px] font-bold text-[#FDE047]">
+                          <Crown className="w-3.5 h-3.5" />
+                          <span>{lang === 'ar' || lang === 'ku' ? 'طقمك المفعّل حالياً' : 'Your Active Setup'}</span>
+                        </div>
+                        <div className="text-xs sm:text-sm font-bold text-[#FDFBF4] truncate">
+                          {lang === 'ar' ? eqTile.nameAr : eqTile.nameEn}
+                          <span className="text-[#9FD6B9] font-normal"> · {lang === 'ar' ? eqBoard.nameAr : eqBoard.nameEn}</span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-[#C7E2D4]">
+                          <button
+                            type="button"
+                            onClick={() => setFilter('MATCH_EFFECT')}
+                            className="px-2 py-0.5 rounded-full bg-black/45 hover:bg-black/65 border border-white/15 truncate max-w-[140px]"
+                          >
+                            {lang === 'ar' ? eqEffect.nameAr : eqEffect.nameEn}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setFilter('PARTICLE_EFFECT')}
+                            className="px-2 py-0.5 rounded-full bg-black/45 hover:bg-black/65 border border-white/15 truncate max-w-[140px]"
+                          >
+                            {lang === 'ar' ? eqParticle.nameAr : eqParticle.nameEn}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.unlock();
+                        soundEngine.playStarPop(2);
+                        setHeroBurstKey((k) => k + 1);
+                      }}
+                      className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-b from-[#FDE047] via-[#F5C451] to-[#D97706] hover:brightness-105 text-[#141310] text-xs font-extrabold shadow-[0_6px_16px_rgba(245,196,81,0.3)] shrink-0"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>{lang === 'ar' || lang === 'ku' ? 'تجربة التأثير' : 'Test Burst'}</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* B) Complete Sets Horizontal Carousel */}
+            {filter === 'ALL' && onApplyTilePack && (
+              <section className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <Layers className="w-4 h-4 text-[#FDE047]" />
+                    <h3 className="text-sm font-bold text-[#FEF3C7]">
+                      {lang === 'ar' || lang === 'ku' ? 'مجموعات متكاملة' : 'Complete Sets'}
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('TILE_PACKS')}
+                    className="text-[11px] font-semibold text-[#6EE7B7] hover:text-[#A7F3D0]"
+                  >
+                    {lang === 'ar' || lang === 'ku' ? 'عرض الكل ←' : 'View all →'}
+                  </button>
+                </div>
+
+                <div className="flex items-stretch gap-2.5 overflow-x-auto pb-1.5 snap-x">
+                  {[
+                    ...TILE_MATERIAL_PACKS.filter(
+                      (p) => p.id === 'pack_turquoise_oasis' || p.id === 'pack_royal_plum'
+                    ),
+                    ...TILE_MATERIAL_PACKS.filter(
+                      (p) => p.id !== 'pack_turquoise_oasis' && p.id !== 'pack_royal_plum'
+                    ),
+                  ].map((pack) => {
+                    const isNewPack =
+                      pack.id === 'pack_turquoise_oasis' || pack.id === 'pack_royal_plum';
+                    const isActivePack = player.preferences.activeTilePackId === pack.id;
+                    return (
+                      <div
+                        key={pack.id}
+                        className={`snap-start w-[168px] sm:w-[184px] shrink-0 rounded-2xl border p-2.5 flex flex-col justify-between gap-2 transition ${
+                          isActivePack
+                            ? 'bg-gradient-to-br from-[#F5C451]/18 via-[#14372B]/94 to-[#0B221B]/96 border-[#FDE047]/80'
+                            : 'bg-gradient-to-br from-[#142922]/92 to-[#0B1915]/96 border-white/12 hover:border-[#34D399]/55'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            soundEngine.unlock();
+                            soundEngine.playButtonTap();
+                            setPreviewPackPulse((n) => n + 1);
+                            setPreviewPack(pack);
+                          }}
+                          className="w-full flex items-center justify-between gap-1.5 text-start"
+                        >
+                          <div className="flex items-center -space-x-1.5">
+                            {pack.previewSwatches.map((hex, idx) => (
+                              <span
+                                key={`${pack.id}-sw-${idx}`}
+                                className="w-5 h-5 rounded-full border border-white/45 shadow"
+                                style={{ backgroundColor: hex }}
+                              />
+                            ))}
+                          </div>
+                          {isNewPack && (
+                            <span className="px-1.5 py-0.5 rounded-full bg-[#10B981]/25 border border-[#34D399]/60 text-[8px] font-extrabold text-[#6EE7B7]">
+                              {lang === 'ar' || lang === 'ku' ? 'جديد' : 'NEW'}
+                            </span>
+                          )}
+                        </button>
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-[#FDFBF4] truncate">
+                            {lang === 'ar' ? pack.nameAr : pack.nameEn}
+                          </div>
+                          <div className="text-[10px] text-[#A8D5BD] truncate">
+                            {lang === 'ar' ? pack.materialLabelAr : pack.materialLabelEn}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              soundEngine.unlock();
+                              soundEngine.playButtonTap();
+                              setPreviewPackPulse((n) => n + 1);
+                              setPreviewPack(pack);
+                            }}
+                            title={lang === 'ar' || lang === 'ku' ? 'معاينة الطقم' : 'Preview Set'}
+                            aria-label={lang === 'ar' || lang === 'ku' ? 'معاينة الطقم' : 'Preview Set'}
+                            className="h-7 px-2 rounded-xl bg-white/10 hover:bg-white/18 border border-white/18 text-[#E5F7EE] inline-flex items-center justify-center gap-1 text-[10px] font-bold transition shrink-0"
+                          >
+                            <Eye className="w-3 h-3 text-[#FDE047]" />
+                            <span>{lang === 'ar' || lang === 'ku' ? 'معاينة' : 'Preview'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              soundEngine.unlock();
+                              soundEngine.playButtonTap();
+                              onApplyTilePack(pack);
+                              setStoreNotice({
+                                tone: 'SUCCESS',
+                                text:
+                                  lang === 'ar' || lang === 'ku'
+                                    ? `تم تجهيز طقم ${pack.nameAr}`
+                                    : `Applied ${pack.nameEn}`,
+                              });
+                            }}
+                            className={`flex-1 h-7 px-2 rounded-xl text-[10px] font-bold transition truncate ${
+                              isActivePack
+                                ? 'bg-[#133A29] border border-[#34D399]/55 text-[#6EE7B7]'
+                                : 'bg-gradient-to-b from-[#FDE047] to-[#D97706] hover:brightness-105 text-[#141310]'
+                            }`}
+                          >
+                            {isActivePack
+                              ? t.equipped
+                              : lang === 'ar' || lang === 'ku'
+                                ? 'تجهيز'
+                                : 'Apply'}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+
+            {/* C) Clean Minimalist 2-Column Cosmetic Card Grid */}
             {filter === 'ALL' ? (
               COSMETIC_CATEGORY_ORDER.map((cat) => {
-                const sectionItems = COSMETICS_CATALOG.filter((c) => c.category === cat);
+                const sectionItems = groupedCosmetics.get(cat) ?? [];
                 return (
-                  <section key={cat} className="space-y-3.5">
-                    <div className="flex flex-wrap items-baseline justify-between gap-2 pb-2 border-b border-white/8">
+                  <section key={cat} className="space-y-2.5">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2 pb-1.5 border-b border-white/10">
                       <div>
-                        <h3 className="text-sm font-semibold text-[#F5C451]">
+                        <h3 className="text-sm font-bold text-[#FEF3C7]">
                           {categoryBadgeText(cat)}
                         </h3>
-                        <p className="text-xs text-[#9E9689] mt-0.5">
+                        <p className="text-[11px] text-[#A8D5BD] mt-0.5">
                           {categorySectionDesc(cat)}
                         </p>
                       </div>
-                      <span className="text-[11px] font-mono-tabular text-[#8D8578]">
+                      <span className="px-2 py-0.5 rounded-full bg-white/8 text-[10px] font-mono-tabular font-bold text-[#A7F3D0]">
                         {formatLocalizedNumber(sectionItems.length, lang)}
                       </span>
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                    <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
                       {sectionItems.map(renderCosmeticCard)}
                     </div>
                   </section>
                 );
               })
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                {COSMETICS_CATALOG.filter((c) => c.category === filter).map(
-                  renderCosmeticCard
-                )}
+              <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
+                {(groupedCosmetics.get(filter) ?? []).map(renderCosmeticCard)}
               </div>
             )}
           </div>
         )}
 
-        {/* TAB 2: SOUND EFFECTS STUDIO (PRESS & COLLISION PACKS) */}
-        {activeTab === 'SOUND_EFFECTS' && (
-          <div className="relative z-10 p-5 sm:p-6 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {sfxFilter === 'TOUCH'
-              ? TOUCH_SFX_PACKS.map((pack) => {
-                  const isActive = (player.preferences.touchSfxPack ?? 'wood') === pack.id;
-                  const pairActive =
-                    isActive &&
-                    (player.preferences.crushSfxPack ?? 'porcelain_shatter') ===
-                      pack.pairedCrushId;
-                  return (
-                    <div
-                      key={pack.id}
-                      className={`rounded-2xl bg-[#1D2028] border p-4 flex flex-col justify-between gap-3.5 transition-colors ${
-                        isActive
-                          ? 'border-[#34D399]/65'
-                          : 'border-white/10 hover:border-[#D4AF37]/45'
-                      }`}
-                    >
-                      <div className="space-y-2">
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="w-10 h-10 rounded-xl bg-[#0D2E20] border border-[#34D399]/35 text-[#F5C451] flex items-center justify-center">
-                            <Volume2 className="w-5 h-5" />
-                          </div>
-                          {isActive && (
-                            <span className="px-2.5 py-0.5 rounded bg-[#1A2822] text-[#8CE0B8] text-[10px] font-semibold">
-                              {t.equipped}
-                            </span>
-                          )}
-                        </div>
-                        <div className="font-semibold text-sm text-[#F4EFE4]">
-                          {lang === 'ar' ? pack.nameAr : pack.nameEn}
-                        </div>
-                        <p className="text-xs text-[#A8A092] leading-relaxed">
-                          {lang === 'ar' ? pack.descAr : pack.descEn}
-                        </p>
-                      </div>
-
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => soundEngine.previewTouchPack(pack.id)}
-                          className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-white/8 hover:bg-white/14 text-xs font-medium text-[#E6DFD1] transition-colors"
-                        >
-                          <Play className="w-3.5 h-3.5 text-[#F5C451]" />
-                          <span>{t.storeSfxPreview}</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            soundEngine.previewTouchPack(pack.id);
-                            onSelectSoundPack?.('TOUCH', pack.id, pack.pairedCrushId);
-                            setStoreNotice({
-                              tone: 'SUCCESS',
-                              text: `${lang === 'ar' ? pack.nameAr : pack.nameEn} · ${t.equipped}`,
-                            });
-                          }}
-                          className={`flex-1 py-2 px-3 rounded-lg text-xs font-semibold transition-colors ${
-                            isActive
-                              ? 'bg-[#1A2822] border border-[#2E8B6E]/45 text-[#8CE0B8]'
-                              : 'bg-[#D4AF37] hover:bg-[#E1BE4C] text-[#141310]'
-                          }`}
-                        >
-                          {isActive ? t.equipped : t.storeSfxApply}
-                        </button>
-                        {!pairActive && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              soundEngine.previewCrushPack(pack.pairedCrushId);
-                              onSelectSoundPack?.('BOTH', pack.id, pack.pairedCrushId);
-                              setStoreNotice({
-                                tone: 'SUCCESS',
-                                text: `${lang === 'ar' ? pack.nameAr : pack.nameEn} · ${t.syncTileSounds}`,
-                              });
-                            }}
-                            className="px-2.5 py-2 rounded-lg bg-[#242934] hover:bg-[#2E3442] border border-white/10 text-[11px] font-medium text-[#F5C451] whitespace-nowrap"
-                          >
-                            {t.storeSfxApplyPair}
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })
-              : CRUSH_SFX_PACKS.map((pack) => {
-                  const isActive =
-                    (player.preferences.crushSfxPack ?? 'porcelain_shatter') === pack.id;
-                  const pairActive =
-                    isActive &&
-                    (player.preferences.touchSfxPack ?? 'wood') === pack.pairedTouchId;
-                  return (
-                    <div
-                      key={pack.id}
-                      className={`rounded-2xl bg-[#1D2028] border p-4 flex flex-col justify-between gap-3.5 transition-colors ${
-                        isActive
-                          ? 'border-[#34D399]/65'
-                          : 'border-white/10 hover:border-[#D4AF37]/45'
-                      }`}
-                    >
-                      <div className="space-y-2">
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="w-10 h-10 rounded-xl bg-[#272012] border border-[#F5C451]/35 text-[#F5C451] flex items-center justify-center">
-                            <Sparkles className="w-5 h-5" />
-                          </div>
-                          {isActive && (
-                            <span className="px-2.5 py-0.5 rounded bg-[#1A2822] text-[#8CE0B8] text-[10px] font-semibold">
-                              {t.equipped}
-                            </span>
-                          )}
-                        </div>
-                        <div className="font-semibold text-sm text-[#F4EFE4]">
-                          {lang === 'ar' ? pack.nameAr : pack.nameEn}
-                        </div>
-                        <p className="text-xs text-[#A8A092] leading-relaxed">
-                          {lang === 'ar' ? pack.descAr : pack.descEn}
-                        </p>
-                      </div>
-
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => soundEngine.previewCrushPack(pack.id)}
-                          className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-white/8 hover:bg-white/14 text-xs font-medium text-[#E6DFD1] transition-colors"
-                        >
-                          <Play className="w-3.5 h-3.5 text-[#F5C451]" />
-                          <span>{t.storeSfxPreview}</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            soundEngine.previewCrushPack(pack.id);
-                            onSelectSoundPack?.('CRUSH', pack.pairedTouchId, pack.id);
-                            setStoreNotice({
-                              tone: 'SUCCESS',
-                              text: `${lang === 'ar' ? pack.nameAr : pack.nameEn} · ${t.equipped}`,
-                            });
-                          }}
-                          className={`flex-1 py-2 px-3 rounded-lg text-xs font-semibold transition-colors ${
-                            isActive
-                              ? 'bg-[#1A2822] border border-[#2E8B6E]/45 text-[#8CE0B8]'
-                              : 'bg-[#D4AF37] hover:bg-[#E1BE4C] text-[#141310]'
-                          }`}
-                        >
-                          {isActive ? t.equipped : t.storeSfxApply}
-                        </button>
-                        {!pairActive && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              soundEngine.previewCrushPack(pack.id);
-                              onSelectSoundPack?.('BOTH', pack.pairedTouchId, pack.id);
-                              setStoreNotice({
-                                tone: 'SUCCESS',
-                                text: `${lang === 'ar' ? pack.nameAr : pack.nameEn} · ${t.syncTileSounds}`,
-                              });
-                            }}
-                            className="px-2.5 py-2 rounded-lg bg-[#242934] hover:bg-[#2E3442] border border-white/10 text-[11px] font-medium text-[#F5C451] whitespace-nowrap"
-                          >
-                            {t.storeSfxApplyPair}
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-          </div>
-        )}
-
         {/* TAB 2: DAILY AIDS & GIFT BOXES */}
         {activeTab === 'AIDS_GIFTS' && (
-          <div className="relative z-10 p-5 sm:p-6 overflow-y-auto space-y-7">
+          <div className="relative z-10 p-4 sm:p-5 overflow-y-auto flex-1 space-y-5">
             {/* Current Stock Strip */}
-            <div className="rounded-xl bg-[#11151B] border border-white/10 p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
-              <span className="font-semibold text-[#F5C451]">{t.dailyAssistReset}</span>
-              <div className="flex flex-wrap items-center gap-4 font-mono-tabular text-[#E6DFD1]">
+            <div className="rounded-2xl bg-gradient-to-r from-[#10261F]/95 to-[#081612]/98 border border-[#F5C451]/30 p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <span className="font-bold text-[#FDE047]">{t.dailyAssistReset}</span>
+              <div className="flex flex-wrap items-center gap-4 font-mono-tabular text-[#D1FAE5]">
                 <span className="inline-flex items-center gap-1.5">
-                  <Lightbulb className="w-3.5 h-3.5 text-[#F5C451]" />
+                  <Lightbulb className="w-3.5 h-3.5 text-[#FDE047]" />
                   {t.hint}: {formatLocalizedNumber(player.economy.assistance.hintsRemaining, lang)}
                 </span>
                 <span className="inline-flex items-center gap-1.5">
-                  <Undo2 className="w-3.5 h-3.5 text-[#6CD4A0]" />
+                  <Undo2 className="w-3.5 h-3.5 text-[#6EE7B7]" />
                   {t.undo}: {formatLocalizedNumber(player.economy.assistance.undosRemaining, lang)}
                 </span>
                 <span className="inline-flex items-center gap-1.5">
-                  <Shuffle className="w-3.5 h-3.5 text-[#93C5FD]" />
+                  <Shuffle className="w-3.5 h-3.5 text-[#67E8F9]" />
                   {t.shuffle}: {formatLocalizedNumber(player.economy.assistance.shufflesRemaining, lang)}
                 </span>
               </div>
             </div>
 
+            {/* Free Assists via Rewarded Ad */}
+            {onRewardedAdAssist && (
+              <section className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-bold text-[#FEF3C7] inline-flex items-center gap-1.5">
+                    <Tv className="w-4 h-4 text-[#67E8F9]" />
+                    <span>
+                      {lang === 'ar' || lang === 'ku'
+                        ? 'احصل على مساعدات مجانية بمشاهدة إعلان'
+                        : 'Free Assists via Rewarded Ad'}
+                    </span>
+                  </h3>
+                </div>
+                <div className="grid grid-cols-3 gap-2 sm:gap-3">
+                  {(
+                    [
+                      {
+                        type: 'HINT' as const,
+                        label: t.hint,
+                        icon: Lightbulb,
+                        accent: 'text-[#FDE047]',
+                        border: 'border-[#FDE047]/35',
+                      },
+                      {
+                        type: 'UNDO' as const,
+                        label: t.undo,
+                        icon: Undo2,
+                        accent: 'text-[#FDA4AF]',
+                        border: 'border-[#FB7185]/35',
+                      },
+                      {
+                        type: 'SHUFFLE' as const,
+                        label: t.shuffle,
+                        icon: Shuffle,
+                        accent: 'text-[#6EE7B7]',
+                        border: 'border-[#34D399]/35',
+                      },
+                    ]
+                  ).map((entry) => {
+                    const EntryIcon = entry.icon;
+                    const busy = watchingAssistAd === entry.type;
+                    return (
+                      <button
+                        key={entry.type}
+                        type="button"
+                        disabled={watchingAssistAd !== null || watchingGemAd}
+                        onClick={() => void handleWatchRewardedAssist(entry.type)}
+                        className={`rounded-2xl bg-[#0E2822] hover:bg-[#13382F] disabled:opacity-55 border ${entry.border} p-2.5 sm:p-3 flex flex-col items-center gap-1.5 transition text-center`}
+                      >
+                        <EntryIcon className={`w-5 h-5 ${entry.accent}`} />
+                        <span className="text-xs font-extrabold text-[#FDFBF4] leading-tight">
+                          +1 {entry.label}
+                        </span>
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#134E5E] border border-[#67E8F9]/55 text-[10px] font-bold text-[#ECFEFF]">
+                          {busy ? (
+                            <Loader2 className="w-3 h-3 animate-spin text-[#67E8F9]" />
+                          ) : (
+                            <Tv className="w-3 h-3 text-[#67E8F9]" />
+                          )}
+                          <span>
+                            {busy
+                              ? t.adLoading
+                              : lang === 'ar' || lang === 'ku'
+                                ? 'إعلان'
+                                : 'Ad'}
+                          </span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+
             {/* Daily Aids Section (Gem-priced) */}
             <section className="space-y-3">
-              <h3 className="text-sm font-semibold text-[#D4AF37]">
+              <h3 className="text-sm font-bold text-[#FEF3C7]">
                 {t.dailyAidsSectionTitle}
               </h3>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {DAILY_AID_SHOP_ITEMS.map((aid) => {
                   const canAfford = player.economy.gems >= aid.priceGems;
                   const AidIcon =
@@ -2915,7 +3136,7 @@ export const StoreModal: React.FC<StoreModalProps> = ({
                   return (
                     <div
                       key={aid.id}
-                      className="rounded-2xl bg-[#1D2028] border border-white/10 hover:border-[#D4AF37]/40 p-4 flex flex-col justify-between gap-4 transition-colors"
+                      className="rounded-2xl bg-gradient-to-br from-[#142922]/90 to-[#0B1915]/94 border border-white/12 hover:border-[#34D399]/50 p-3.5 flex flex-col justify-between gap-3.5 shadow-[0_6px_16px_rgba(0,0,0,0.34)] transition-all"
                     >
                       <div className="space-y-2.5">
                         <div className="w-11 h-11 rounded-xl bg-[#0D2E20] border border-[#34D399]/35 text-[#F5C451] flex items-center justify-center">
@@ -2934,7 +3155,7 @@ export const StoreModal: React.FC<StoreModalProps> = ({
                         onClick={() => handleBuyDailyAid(aid)}
                         className={`w-full inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl text-xs font-semibold transition-colors ${
                           canAfford
-                            ? 'bg-[#D4AF37] hover:bg-[#E1BE4C] text-[#141310]'
+                            ? 'bg-gradient-to-b from-[#FDE047] to-[#D97706] hover:brightness-105 text-[#141310]'
                             : 'bg-white/8 hover:bg-white/14 border border-white/12 text-[#D6CEC0]'
                         }`}
                       >
@@ -2951,10 +3172,10 @@ export const StoreModal: React.FC<StoreModalProps> = ({
 
             {/* Curated Gifts & Chests (Gem & Real-Money $0.99 / $2.99) */}
             <section className="space-y-3">
-              <h3 className="text-sm font-semibold text-[#D4AF37]">
+              <h3 className="text-sm font-bold text-[#FEF3C7]">
                 {t.shopGiftsSectionTitle}
               </h3>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {SHOP_GIFT_BOXES.map((gift) => {
                   const isGemGift = gift.currency === 'GEMS';
                   const canAffordGems =
@@ -2964,7 +3185,7 @@ export const StoreModal: React.FC<StoreModalProps> = ({
                   return (
                     <div
                       key={gift.id}
-                      className="rounded-2xl bg-[#1D2028] border border-white/10 hover:border-[#D4AF37]/45 p-4 flex flex-col justify-between gap-3.5 transition-colors"
+                      className="rounded-2xl bg-gradient-to-br from-[#142922]/90 to-[#0B1915]/94 border border-white/12 hover:border-[#F5C451]/55 p-3.5 flex flex-col justify-between gap-3 shadow-[0_6px_16px_rgba(0,0,0,0.34)] transition-all"
                     >
                       <GemArrangementVisual
                         formation={gift.cluster}
@@ -2999,7 +3220,7 @@ export const StoreModal: React.FC<StoreModalProps> = ({
                           type="button"
                           disabled={isBusy}
                           onClick={() => handleBuyGemGift(gift)}
-                          className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-[#D4AF37] hover:bg-[#E1BE4C] disabled:opacity-50 text-[#141310] text-xs font-bold transition-colors"
+                          className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-gradient-to-b from-[#FDE047] to-[#D97706] hover:brightness-105 disabled:opacity-50 text-[#141310] text-xs font-bold transition-all"
                         >
                           {isBusy ? (
                             <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -3021,28 +3242,28 @@ export const StoreModal: React.FC<StoreModalProps> = ({
 
         {/* TAB 3: GEM PACKS ($0.99 – $9.99 WITH FACETED SHAPED GEMS) */}
         {activeTab === 'GEM_PACKS' && (
-          <div className="relative z-10 p-5 sm:p-6 overflow-y-auto space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#11151B] border border-[#D4AF37]/25 px-4 py-3">
+          <div className="relative z-10 p-4 sm:p-5 overflow-y-auto flex-1 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-gradient-to-r from-[#10261F]/95 to-[#081612]/98 border border-[#F5C451]/35 px-4 py-3">
               <div className="space-y-0.5">
-                <h3 className="text-sm font-semibold text-[#F5C451]">
+                <h3 className="text-sm font-bold text-[#FEF3C7]">
                   {t.gemPacksSectionTitle}
                 </h3>
-                <p className="text-xs text-[#ABA395]">{t.gemPacksSubtitle}</p>
+                <p className="text-[11px] text-[#A8D5BD]">{t.gemPacksSubtitle}</p>
               </div>
               {isBillingBrowserEnv && (
-                <span className="text-[11px] text-[#8CE0B8] bg-[#172821] border border-[#2E8B6E]/45 px-2.5 py-1 rounded-lg">
+                <span className="text-[11px] text-[#A7F3D0] bg-[#103326] border border-[#34D399]/45 px-2.5 py-1 rounded-full">
                   {t.iapEnvironmentNote}
                 </span>
               )}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               {REAL_MONEY_GEM_PACKS.map((pack) => {
                 const isBusy = billingBusyId === pack.id;
                 return (
                   <div
                     key={pack.id}
-                    className="rounded-2xl bg-[#1D2028] border border-white/12 hover:border-[#D4AF37]/50 p-4 flex flex-col justify-between gap-3.5 transition-colors"
+                    className="rounded-2xl bg-gradient-to-br from-[#142922]/90 to-[#0B1915]/94 border border-white/12 hover:border-[#F5C451]/60 p-3.5 flex flex-col justify-between gap-3 shadow-[0_6px_18px_rgba(0,0,0,0.38)] transition-all"
                   >
                     <GemArrangementVisual
                       formation={pack.cluster}
@@ -3091,7 +3312,7 @@ export const StoreModal: React.FC<StoreModalProps> = ({
                       onClick={() =>
                         void handleStartRealMoneyPurchase(pack.productId, pack.id)
                       }
-                      className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-[#D4AF37] hover:bg-[#E1BE4C] disabled:opacity-50 text-[#141310] text-xs font-bold transition-colors shadow"
+                      className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-gradient-to-b from-[#FDE047] to-[#D97706] hover:brightness-105 disabled:opacity-50 text-[#141310] text-xs font-bold transition-all shadow"
                     >
                       {isBusy ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -3109,82 +3330,35 @@ export const StoreModal: React.FC<StoreModalProps> = ({
           </div>
         )}
         {/* Bottom Active Setup Summary Footer */}
-        {(activeTab === 'COSMETICS' || activeTab === 'SOUND_EFFECTS') && (
-          <div
-            className={`relative z-10 px-4 sm:px-6 py-2.5 border-t border-white/10 flex items-center gap-2 overflow-x-auto shrink-0 ${
-              shopPreviewEnabled ? 'bg-[#101217]/78 backdrop-blur-sm' : 'bg-[#101217]'
-            }`}
-          >
-            <span className="text-[11px] font-semibold text-[#9E9689] whitespace-nowrap shrink-0">
+        {activeTab === 'COSMETICS' && (
+          <div className="relative z-10 px-4 sm:px-5 py-2.5 border-t border-white/10 bg-[#0A1C16]/95 flex items-center gap-2 overflow-x-auto shrink-0">
+            <span className="text-[11px] font-bold text-[#A8D5BD] whitespace-nowrap shrink-0">
               {t.storeActiveSetupLabel}:
             </span>
-            {activeTab === 'COSMETICS' ? (
-              equippedSummaryChips.map(({ category, item: eqItem }) => (
-                <button
-                  key={category}
-                  type="button"
-                  onClick={() => setFilter(category)}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] whitespace-nowrap shrink-0 transition-colors ${
-                    filter === category
-                      ? 'bg-[#D4AF37]/20 border-[#D4AF37]/60 text-[#FDE047]'
-                      : 'bg-[#191C23] border-white/10 hover:border-white/25 text-[#DCD4C6]'
-                  }`}
-                >
-                  <span
-                    className="w-2 h-2 rounded-full shrink-0"
-                    style={{ backgroundColor: eqItem.effectColor ?? eqItem.previewAccent }}
-                  />
-                  <span className="text-[#9E9689]">{categoryBadgeText(category)}:</span>
-                  <span className="font-medium truncate max-w-[115px]">
-                    {lang === 'ar' ? eqItem.nameAr : eqItem.nameEn}
-                  </span>
-                </button>
-              ))
-            ) : (
-              <div className="flex items-center gap-2 text-[11px]">
-                <button
-                  type="button"
-                  onClick={() => setSfxFilter('TOUCH')}
-                  className={`px-2.5 py-1 rounded-lg border whitespace-nowrap ${
-                    sfxFilter === 'TOUCH'
-                      ? 'bg-[#D4AF37]/20 border-[#D4AF37]/60 text-[#FDE047]'
-                      : 'bg-[#191C23] border-white/10 text-[#DCD4C6]'
-                  }`}
-                >
-                  {t.pressSoundLabel}:{' '}
-                  {
-                    (
-                      TOUCH_SFX_PACKS.find(
-                        (p) => p.id === (player.preferences.touchSfxPack ?? 'wood')
-                      ) ?? TOUCH_SFX_PACKS[0]
-                    )[lang === 'ar' ? 'nameAr' : 'nameEn']
-                  }
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSfxFilter('CRUSH')}
-                  className={`px-2.5 py-1 rounded-lg border whitespace-nowrap ${
-                    sfxFilter === 'CRUSH'
-                      ? 'bg-[#D4AF37]/20 border-[#D4AF37]/60 text-[#FDE047]'
-                      : 'bg-[#191C23] border-white/10 text-[#DCD4C6]'
-                  }`}
-                >
-                  {t.collisionSoundLabel}:{' '}
-                  {
-                    (
-                      CRUSH_SFX_PACKS.find(
-                        (p) =>
-                          p.id ===
-                          (player.preferences.crushSfxPack ?? 'porcelain_shatter')
-                      ) ?? CRUSH_SFX_PACKS[0]
-                    )[lang === 'ar' ? 'nameAr' : 'nameEn']
-                  }
-                </button>
-              </div>
-            )}
+            {equippedSummaryChips.map(({ category, item: eqItem }) => (
+              <button
+                key={category}
+                type="button"
+                onClick={() => setFilter(category)}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] whitespace-nowrap shrink-0 transition-colors ${
+                  filter === category
+                    ? 'bg-[#F5C451]/20 border-[#FDE047]/70 text-[#FDE047]'
+                    : 'bg-[#112A22]/85 border-white/12 hover:border-[#34D399]/50 text-[#E6F8EE]'
+                }`}
+              >
+                <span
+                  className="w-2 h-2 rounded-full shrink-0"
+                  style={{ backgroundColor: eqItem.effectColor ?? eqItem.previewAccent }}
+                />
+                <span className="text-[#9E9689]">{categoryBadgeText(category)}:</span>
+                <span className="font-medium truncate max-w-[115px]">
+                  {lang === 'ar' ? eqItem.nameAr : eqItem.nameEn}
+                </span>
+              </button>
+            ))}
           </div>
         )}
-      </div>
+      </motion.div>
 
       {detailItem && (
         <CosmeticDetailModal
@@ -3202,6 +3376,150 @@ export const StoreModal: React.FC<StoreModalProps> = ({
           onEquip={onEquip}
           onAdProgressCosmetic={onAdProgressCosmetic}
           onClose={() => setDetailItemId(null)}
+        />
+      )}
+
+      {/* Full Live Complete Set Preview Modal */}
+      {previewPack && (() => {
+        const packBg = getCosmeticById(player.economy.equippedBackgroundId);
+        const packBoard = getCosmeticById(
+          previewPack.boardThemeId ?? player.economy.equippedBoardId
+        );
+        const packTile = getCosmeticById(previewPack.tileThemeId);
+        const packEffect = getCosmeticById(previewPack.effectThemeId);
+        const packParticle = getCosmeticById(previewPack.particleThemeId);
+        const isActivePack = player.preferences.activeTilePackId === previewPack.id;
+        return (
+          <div
+            onClick={() => setPreviewPack(null)}
+            className="fixed inset-0 z-[90] bg-black/84 flex items-center justify-center p-3 sm:p-5"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-xl rounded-3xl bg-gradient-to-b from-[#112620] via-[#0B1B17] to-[#07120F] border border-[#F5C451]/50 shadow-[0_24px_64px_rgba(0,0,0,0.82)] overflow-hidden flex flex-col"
+            >
+              <div className="px-4 sm:px-5 py-3.5 border-b border-white/10 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-[11px] font-bold text-[#FDE047] truncate">
+                    {lang === 'ar' || lang === 'ku' ? 'معاينة الطقم المتكامل' : 'Complete Set Preview'}
+                  </div>
+                  <h3 className="font-display text-lg sm:text-xl font-bold text-[#FDFBF4] truncate">
+                    {lang === 'ar' ? previewPack.nameAr : previewPack.nameEn}
+                  </h3>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex items-center -space-x-1.5">
+                    {previewPack.previewSwatches.map((hex, idx) => (
+                      <span
+                        key={`${previewPack.id}-pv-${idx}`}
+                        className="w-5 h-5 rounded-full border border-white/55 shadow"
+                        style={{ backgroundColor: hex }}
+                      />
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setPreviewPack(null)}
+                    aria-label={t.storeBackToStore}
+                    className="w-9 h-9 rounded-lg hover:bg-white/10 inline-flex items-center justify-center text-[#C4BCB0]"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+              </div>
+
+              <AnimatedPreviewStage
+                stageBg={packBg}
+                stageBoard={packBoard}
+                stageTile={packTile}
+                stageEffect={packEffect}
+                stageParticle={packParticle}
+                focusedCategory="TILE"
+                pulseKey={previewPackPulse}
+                onReplay={() => {
+                  soundEngine.unlock();
+                  soundEngine.playStarPop(2);
+                  setPreviewPackPulse((n) => n + 1);
+                }}
+              />
+
+              <div className="px-4 sm:px-5 py-3.5 bg-[#081912] border-t border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <p className="text-xs text-[#B4DEC7] leading-relaxed">
+                  {lang === 'ar' ? previewPack.descAr : previewPack.descEn}
+                </p>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setPreviewPack(null)}
+                    className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/16 text-xs font-bold text-[#F4EFE4] whitespace-nowrap"
+                  >
+                    {t.storeBackToStore}
+                  </button>
+                  {onApplyTilePack && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.unlock();
+                        soundEngine.playButtonTap();
+                        onApplyTilePack(previewPack);
+                        setStoreNotice({
+                          tone: 'SUCCESS',
+                          text:
+                            lang === 'ar' || lang === 'ku'
+                              ? `تم تجهيز طقم ${previewPack.nameAr}`
+                              : `Applied ${previewPack.nameEn}`,
+                        });
+                        setPreviewPack(null);
+                      }}
+                      className={`px-4 py-2 rounded-xl text-xs font-extrabold whitespace-nowrap transition ${
+                        isActivePack
+                          ? 'bg-[#133A29] border border-[#34D399]/60 text-[#6EE7B7]'
+                          : 'bg-gradient-to-b from-[#FDE047] to-[#D97706] hover:brightness-105 text-[#141310]'
+                      }`}
+                    >
+                      {isActivePack
+                        ? t.equipped
+                        : lang === 'ar' || lang === 'ku'
+                          ? 'تجهيز الطقم الآن'
+                          : 'Apply Set Now'}
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Interactive Lucky Chest Opening Modal (distinct Fortune Coffer artwork, identical ceremony) */}
+      {luckyChestState && (
+        <WinStreakChestModal
+          t={t}
+          lang={lang}
+          variant="LUCKY_CHEST"
+          winStreakCount={0}
+          pendingCount={0}
+          reward={null}
+          sealedReward={luckyChestState.reward}
+          headerBadgeText={
+            lang === 'ar' || lang === 'ku'
+              ? luckyChestState.gift.titleAr
+              : luckyChestState.gift.titleEn
+          }
+          modalTitle={
+            lang === 'ar' || lang === 'ku'
+              ? luckyChestState.gift.titleAr
+              : luckyChestState.gift.titleEn
+          }
+          modalSubtitle={
+            lang === 'ar' || lang === 'ku'
+              ? 'اضغط مرتين لكسر الختم السحري وكشف جائزتك من الجواهر والمساعدات!'
+              : 'Tap twice to crack the magic seal and reveal your surprise Gems and assists!'
+          }
+          openedTitle={t.giftBoxOpened}
+          reducedMotion={reducedMotion}
+          onOpen={() => luckyChestState.reward}
+          onClose={() => setLuckyChestState(null)}
         />
       )}
     </div>
@@ -3420,7 +3738,7 @@ export const MissionsModal: React.FC<MissionsModalProps> = ({
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] flex items-center justify-center p-4 sm:p-6"
+      className="fixed inset-0 z-50 bg-black/72 flex items-center justify-center p-4 sm:p-6"
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -3779,20 +4097,25 @@ export const ProfileStatsModal: React.FC<ProfileStatsModalProps> = ({
 
     const duration = 2000;
     const startTs = performance.now();
+    const minFrameMs = 1000 / Math.max(30, Math.min(120, player.preferences.targetFps ?? 60));
+    let lastTickTs = 0;
     let rafId = 0;
 
     const tick = (now: number) => {
       const p = Math.min(1, (now - startTs) / duration);
-      const ease = 1 - Math.pow(1 - p, 3);
-      setAnimStats({
-        xp: Math.round(player.stats.xp * ease),
-        score: Math.round(player.stats.cumulativeScore * ease),
-        cleared: Math.round(player.stats.levelsCleared * ease),
-        matches: Math.round(player.stats.totalMatchesMade * ease),
-        combo: Math.round(player.stats.bestComboEver * ease),
-        winRate: Math.round(winRate * ease),
-        streak: Math.round(player.stats.streakDays * ease),
-      });
+      if (p >= 1 || now - lastTickTs >= minFrameMs) {
+        lastTickTs = now;
+        const ease = 1 - Math.pow(1 - p, 3);
+        setAnimStats({
+          xp: Math.round(player.stats.xp * ease),
+          score: Math.round(player.stats.cumulativeScore * ease),
+          cleared: Math.round(player.stats.levelsCleared * ease),
+          matches: Math.round(player.stats.totalMatchesMade * ease),
+          combo: Math.round(player.stats.bestComboEver * ease),
+          winRate: Math.round(winRate * ease),
+          streak: Math.round(player.stats.streakDays * ease),
+        });
+      }
       if (p < 1) rafId = requestAnimationFrame(tick);
     };
     rafId = requestAnimationFrame(tick);
@@ -3804,6 +4127,7 @@ export const ProfileStatsModal: React.FC<ProfileStatsModalProps> = ({
     player.stats.totalMatchesMade,
     player.stats.bestComboEver,
     player.stats.streakDays,
+    player.preferences.targetFps,
     winRate,
     reducedMotion,
   ]);
@@ -3823,7 +4147,7 @@ export const ProfileStatsModal: React.FC<ProfileStatsModalProps> = ({
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[2px] flex items-center justify-center p-4 sm:p-6"
+      className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4 sm:p-6"
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -4124,6 +4448,133 @@ interface SettingsModalProps {
 }
 
 type SettingsTabKey = 'GENERAL' | 'AUDIO' | 'TILE_SFX' | 'MUSIC';
+
+const QualityFpsPreview: React.FC<{
+  quality: GraphicsQuality;
+  targetFps: TargetFps;
+  lang: Language;
+}> = ({ quality, targetFps, lang }) => {
+  const dotRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    let rafId = 0;
+    const minInterval = 1000 / Math.max(30, Math.min(120, targetFps));
+    let lastDraw = 0;
+    const start = performance.now();
+
+    const step = (now: number) => {
+      if (now - lastDraw >= minInterval) {
+        lastDraw = now;
+        const phase = ((now - start) / 1400) % 2;
+        const pct = phase <= 1 ? phase : 2 - phase;
+        if (dotRef.current) {
+          dotRef.current.style.transform = `translate3d(${(pct * 100).toFixed(2)}%, -50%, 0)`;
+        }
+      }
+      rafId = requestAnimationFrame(step);
+    };
+    rafId = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(rafId);
+  }, [targetFps]);
+
+  const tileShadow =
+    quality === 'LOW'
+      ? '2px 2px 0 #1B4332'
+      : quality === 'MEDIUM'
+        ? '3px 3px 0 #1B4332, 0 4px 8px rgba(0,0,0,0.35)'
+        : quality === 'ULTRA'
+          ? '4px 5px 0 #0F3526, 0 8px 16px rgba(0,0,0,0.5), 0 0 12px rgba(253,224,71,0.48)'
+          : '3.5px 4px 0 #123D2B, 0 6px 12px rgba(0,0,0,0.42)';
+
+  const sparkleCount =
+    quality === 'LOW' ? 0 : quality === 'MEDIUM' ? 2 : quality === 'HIGH' ? 4 : 7;
+
+  return (
+    <div className="rounded-xl bg-[#0D1A15] border border-white/10 p-3 flex flex-col gap-2.5">
+      <div className="flex items-center justify-between gap-2 text-[10px] text-[#A8D5BD]">
+        <span className="font-semibold">
+          {lang === 'ar' ? 'معاينة فورية للجودة والسلاسة' : 'Live Quality & Motion Preview'}
+        </span>
+        <span className="font-mono-tabular font-bold text-[#6EE7B7]">
+          {formatLocalizedNumber(targetFps, lang)} FPS
+        </span>
+      </div>
+
+      <div className="flex items-center gap-3">
+        {/* Mini tile pair reflecting GraphicsQuality depth & glow */}
+        <div
+          className="relative w-24 h-12 rounded-lg border border-white/10 flex items-center justify-center gap-1 overflow-hidden shrink-0"
+          style={{
+            background:
+              quality === 'LOW'
+                ? '#0D261D'
+                : quality === 'ULTRA'
+                  ? 'radial-gradient(circle at 50% 45%, #1E5A43 0%, #091E16 100%)'
+                  : 'radial-gradient(circle at 50% 45%, #174534 0%, #0B2219 100%)',
+          }}
+        >
+          {Array.from({ length: sparkleCount }, (_, i) => (
+            <span
+              key={i}
+              aria-hidden="true"
+              className="absolute rounded-full pointer-events-none"
+              style={{
+                width: quality === 'ULTRA' ? 4 : 2.5,
+                height: quality === 'ULTRA' ? 4 : 2.5,
+                left: `${12 + ((i * 23) % 76)}%`,
+                top: `${16 + ((i * 31) % 68)}%`,
+                backgroundColor: i % 2 === 0 ? '#FDE047' : '#6EE7B7',
+                opacity: quality === 'ULTRA' ? 0.95 : 0.65,
+                boxShadow:
+                  quality === 'ULTRA' ? '0 0 6px rgba(253,224,71,0.9)' : undefined,
+              }}
+            />
+          ))}
+          {[PREVIEW_FACE_HERON, PREVIEW_FACE_LOTUS].map((face, idx) => (
+            <div
+              key={face.id}
+              className={`relative z-10 w-7 h-9 rounded-md bg-[#FDFBF4] border p-0.5 flex items-center justify-center ${
+                idx === 0 ? '-rotate-3' : 'rotate-3'
+              }`}
+              style={{
+                borderColor: quality === 'ULTRA' ? '#FDE047' : '#D8E3E1',
+                boxShadow: tileShadow,
+              }}
+            >
+              <TileArtwork face={face} inkPrimary="#111827" />
+            </div>
+          ))}
+        </div>
+
+        {/* Live RAF-paced gliding bar demonstrating targetFps smoothness */}
+        <div className="flex-1 min-w-0 space-y-1">
+          <div dir="ltr" className="relative h-6 rounded-full bg-black/45 border border-white/10 overflow-hidden px-1">
+            <div className="absolute inset-x-3 top-1/2 -translate-y-1/2 h-px bg-white/15" />
+            <div
+              ref={dotRef}
+              className="absolute top-1/2 left-1 w-[calc(100%-24px)]"
+              style={{ transform: 'translate3d(0%, -50%, 0)' }}
+            >
+              <span
+                className="block w-4 h-4 rounded-full bg-gradient-to-b from-[#6EE7B7] to-[#10B981]"
+                style={{
+                  boxShadow:
+                    quality === 'LOW'
+                      ? undefined
+                      : '0 0 10px rgba(52,211,153,0.75)',
+                }}
+              />
+            </div>
+          </div>
+          <div className="flex items-center justify-between text-[9px] text-[#8FA89B]">
+            <span>{lang === 'ar' ? 'تقطيع أقل' : 'Stepped'}</span>
+            <span>{lang === 'ar' ? 'سلاسة قصوى' : 'Fluid'}</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   t,
@@ -4460,6 +4911,210 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     })}
                   </div>
                 </div>
+
+                {/* Graphics Quality & Target FPS Cap Controls */}
+                {(() => {
+                  const currentQuality: GraphicsQuality =
+                    preferences.graphicsQuality ?? 'HIGH';
+                  const qIdx = Math.max(0, VALID_GRAPHICS_QUALITIES.indexOf(currentQuality));
+                  const qualityLabels: Record<GraphicsQuality, { ar: string; en: string; descAr: string; descEn: string }> = {
+                    LOW: {
+                      ar: 'منخفضة',
+                      en: 'Low',
+                      descAr: 'أعلى كفاءة وأقل استهلاك للبطارية — بدون جزيئات خلفية أو حركات ثقيلة.',
+                      descEn: 'Max battery & speed — disables ambient particles and heavy backdrop motion.',
+                    },
+                    MEDIUM: {
+                      ar: 'متوسطة',
+                      en: 'Medium',
+                      descAr: 'أداء سلس للأجهزة المتوسطة مع جزيئات وحركة خفيفة.',
+                      descEn: 'Balanced for mid-range devices with light particles and calmer motion.',
+                    },
+                    HIGH: {
+                      ar: 'عالية',
+                      en: 'High',
+                      descAr: 'الإعداد الافتراضي المتوازن بين الجمال البصري والسرعة.',
+                      descEn: 'Default crisp balance of rich visuals and responsive smoothness.',
+                    },
+                    ULTRA: {
+                      ar: 'فائقة',
+                      en: 'Ultra',
+                      descAr: 'أقصى كثافة جزيئات وتفاصيل بصرية متوهجة للأجهزة القوية.',
+                      descEn: 'Maximum particle richness and luminous glow for flagship devices.',
+                    },
+                  };
+
+                  const currentFps: TargetFps = (preferences.targetFps ?? 60) as TargetFps;
+                  const fIdx = Math.max(0, VALID_TARGET_FPS.indexOf(currentFps));
+                  const fpsHint =
+                    currentFps <= 45
+                      ? lang === 'ar'
+                        ? 'توفير البطارية وخفض حرارة الجهاز.'
+                        : 'Saves battery and keeps device cooler.'
+                      : currentFps === 60
+                        ? lang === 'ar'
+                          ? 'معدل متوازن ومناسب لمعظم الشاشات.'
+                          : 'Balanced pacing for most displays.'
+                        : lang === 'ar'
+                          ? 'سلاسة فائقة للشاشات عالية التردد.'
+                          : 'Ultra-fluid pacing for high-refresh screens.';
+
+                  const setQualityByIndex = (nextIdx: number) => {
+                    const clamped = Math.max(0, Math.min(VALID_GRAPHICS_QUALITIES.length - 1, nextIdx));
+                    soundEngine.unlock();
+                    soundEngine.playButtonTap();
+                    onUpdatePreferences({ graphicsQuality: VALID_GRAPHICS_QUALITIES[clamped] });
+                  };
+
+                  const setFpsByIndex = (nextIdx: number) => {
+                    const clamped = Math.max(0, Math.min(VALID_TARGET_FPS.length - 1, nextIdx));
+                    soundEngine.unlock();
+                    soundEngine.playButtonTap();
+                    onUpdatePreferences({ targetFps: VALID_TARGET_FPS[clamped] });
+                  };
+
+                  return (
+                    <div className="pt-3 space-y-3 border-t border-white/8">
+                      <div className="flex items-center gap-1.5 text-xs font-semibold text-[#D4AF37]">
+                        <Gauge className="w-3.5 h-3.5" />
+                        <span>
+                          {lang === 'ar'
+                            ? 'دقة الرسوميات ومعدل الإطارات (FPS)'
+                            : 'Graphics Quality & FPS Cap'}
+                        </span>
+                      </div>
+
+                      <div className="rounded-xl bg-[#1A1D25] border border-white/10 p-3.5 space-y-4">
+                        {/* Quality Stepper + Preset Chips */}
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-[#E6DFD1]">
+                              {lang === 'ar' ? 'دقة الرسوميات' : 'Resolution / Quality'}
+                            </span>
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setQualityByIndex(qIdx - 1)}
+                                disabled={qIdx === 0}
+                                aria-label={lang === 'ar' ? 'تقليل الدقة' : 'Decrease quality'}
+                                className="w-7 h-7 rounded-lg bg-[#11151B] hover:bg-[#232732] disabled:opacity-35 border border-white/12 text-[#F4EFE4] inline-flex items-center justify-center"
+                              >
+                                <Minus className="w-3.5 h-3.5" />
+                              </button>
+                              <span className="min-w-[64px] text-center text-xs font-bold text-[#FDE047]">
+                                {lang === 'ar'
+                                  ? qualityLabels[currentQuality].ar
+                                  : qualityLabels[currentQuality].en}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setQualityByIndex(qIdx + 1)}
+                                disabled={qIdx === VALID_GRAPHICS_QUALITIES.length - 1}
+                                aria-label={lang === 'ar' ? 'زيادة الدقة' : 'Increase quality'}
+                                className="w-7 h-7 rounded-lg bg-[#11151B] hover:bg-[#232732] disabled:opacity-35 border border-white/12 text-[#F4EFE4] inline-flex items-center justify-center"
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-4 gap-1.5">
+                            {VALID_GRAPHICS_QUALITIES.map((q) => {
+                              const active = currentQuality === q;
+                              return (
+                                <button
+                                  key={q}
+                                  type="button"
+                                  onClick={() => {
+                                    soundEngine.unlock();
+                                    soundEngine.playButtonTap();
+                                    onUpdatePreferences({ graphicsQuality: q });
+                                  }}
+                                  className={`py-1.5 px-1 rounded-lg border text-[11px] font-bold transition ${
+                                    active
+                                      ? 'bg-gradient-to-b from-[#FDE047] to-[#D4AF37] border-[#FEF08A] text-[#141310]'
+                                      : 'bg-[#11151B] hover:bg-[#232732] border-white/10 text-[#C4BCB0]'
+                                  }`}
+                                >
+                                  {lang === 'ar' ? qualityLabels[q].ar : qualityLabels[q].en}
+                                </button>
+                              );
+                            })}
+                          </div>
+                          <p className="text-[10px] text-[#A8A092] leading-snug">
+                            {lang === 'ar'
+                              ? qualityLabels[currentQuality].descAr
+                              : qualityLabels[currentQuality].descEn}
+                          </p>
+                        </div>
+
+                        {/* FPS Cap Stepper + Preset Chips */}
+                        <div className="space-y-2 pt-3 border-t border-white/8">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-[#E6DFD1]">
+                              {lang === 'ar' ? 'عدد الإطارات بالثانية (FPS)' : 'Frame Rate Limit (FPS)'}
+                            </span>
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setFpsByIndex(fIdx - 1)}
+                                disabled={fIdx === 0}
+                                aria-label={lang === 'ar' ? 'تقليل الإطارات' : 'Decrease FPS'}
+                                className="w-7 h-7 rounded-lg bg-[#11151B] hover:bg-[#232732] disabled:opacity-35 border border-white/12 text-[#F4EFE4] inline-flex items-center justify-center"
+                              >
+                                <Minus className="w-3.5 h-3.5" />
+                              </button>
+                              <span className="min-w-[64px] text-center text-xs font-mono-tabular font-bold text-[#6EE7B7]">
+                                {formatLocalizedNumber(currentFps, lang)} FPS
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setFpsByIndex(fIdx + 1)}
+                                disabled={fIdx === VALID_TARGET_FPS.length - 1}
+                                aria-label={lang === 'ar' ? 'زيادة الإطارات' : 'Increase FPS'}
+                                className="w-7 h-7 rounded-lg bg-[#11151B] hover:bg-[#232732] disabled:opacity-35 border border-white/12 text-[#F4EFE4] inline-flex items-center justify-center"
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-5 gap-1.5">
+                            {VALID_TARGET_FPS.map((fpsVal) => {
+                              const active = currentFps === fpsVal;
+                              return (
+                                <button
+                                  key={fpsVal}
+                                  type="button"
+                                  onClick={() => {
+                                    soundEngine.unlock();
+                                    soundEngine.playButtonTap();
+                                    onUpdatePreferences({ targetFps: fpsVal });
+                                  }}
+                                  className={`py-1.5 rounded-lg border text-[11px] font-mono-tabular font-bold transition ${
+                                    active
+                                      ? 'bg-gradient-to-b from-[#34D399] to-[#059669] border-[#6EE7B7] text-[#052E1C]'
+                                      : 'bg-[#11151B] hover:bg-[#232732] border-white/10 text-[#C4BCB0]'
+                                  }`}
+                                >
+                                  {formatLocalizedNumber(fpsVal, lang)}
+                                </button>
+                              );
+                            })}
+                          </div>
+                          <p className="text-[10px] text-[#A8A092] leading-snug">{fpsHint}</p>
+                        </div>
+
+                        {/* Live Visual Preview of Selected Quality & FPS Pacing */}
+                        <QualityFpsPreview
+                          quality={currentQuality}
+                          targetFps={currentFps}
+                          lang={lang}
+                        />
+                      </div>
+                    </div>
+                  );
+                })()}
               </section>
 
               {onOpenOnboarding && (
@@ -5012,7 +5667,7 @@ export const DailyStreakModal: React.FC<DailyStreakModalProps> = ({
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] flex items-center justify-center p-4 sm:p-6"
+      className="fixed inset-0 z-[120] bg-black/72 flex items-center justify-center p-4 sm:p-6"
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -5495,7 +6150,7 @@ export const FirstTimeStageGuideModal: React.FC<FirstTimeStageGuideModalProps> =
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-[3px] flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-[120] bg-black/82 flex items-center justify-center p-4">
       <div className="w-full max-w-md rounded-2xl bg-[#13181D] border border-[#F5C451]/55 overflow-hidden shadow-[0_24px_60px_rgba(0,0,0,0.75)]">
         <div className="px-4 sm:px-5 py-3.5 border-b border-white/10 flex items-center gap-3 bg-gradient-to-r from-[#1A2922] to-[#13181D]">
           {isReview && (

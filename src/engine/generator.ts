@@ -124,7 +124,7 @@ export interface SpecialGenerationOptions {
  * Configurable rarity-probability roll for special reward tile pairs:
  * - JACKPOT: 0.05% (0.0005)
  * - RARE_TREASURE: 0.40% (0.004)
- * - ASSIST_REWARD: 1.50% (0.015)
+ * - ASSIST_REWARD: 0.60% (0.006)
  * - BONUS_POINTS: 3.00% (0.03)
  */
 export function rollSpecialRewardKind(

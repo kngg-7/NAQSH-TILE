@@ -1,4 +1,4 @@
-import { COSMETICS_CATALOG, CosmeticItem } from '../data/themes.ts';
+import { COSMETICS_CATALOG, CosmeticCategory, CosmeticItem, ItemRarity } from '../data/themes.ts';
 import { getUtcDayKey, getUtcIsoWeekKey } from '../data/missions.ts';
 import { SpecialAssistRewardType, SpecialRewardKind } from '../engine/types.ts';
 
@@ -37,9 +37,9 @@ export interface AssistanceQuota {
 }
 
 export const DAILY_ASSIST_ALLOWANCE = {
-  hints: 3,
-  undos: 3,
-  shuffles: 2,
+  hints: 1,
+  undos: 1,
+  shuffles: 1,
 };
 
 export const COSMETIC_AD_UNLOCK_TARGET = 3;
@@ -47,7 +47,7 @@ export const COSMETIC_AD_DISCOUNT_PER_AD = 100;
 
 export const DAILY_SPECIAL_TILE_CAPS: Record<SpecialRewardKind, number> = {
   BONUS_POINTS: 6,
-  ASSIST_REWARD: 3,
+  ASSIST_REWARD: 1,
   RARE_TREASURE: 2,
   JACKPOT: 1,
 };
@@ -226,6 +226,7 @@ export function claimSpecialTileReward(
     kind: SpecialRewardKind;
     assistType?: SpecialAssistRewardType;
     nowMs?: number;
+    honorSpawnedTile?: boolean;
   }
 ): { state: EconomyState; applied: boolean; gemsGranted: number; assistGranted?: SpecialAssistRewardType } {
   const nowMs = params.nowMs ?? Date.now();
@@ -241,7 +242,9 @@ export function claimSpecialTileReward(
       : createEmptyDailySpecialGrants(dayKey);
 
   const usedToday = prevGrants.counts[params.kind] ?? 0;
-  if (usedToday >= DAILY_SPECIAL_TILE_CAPS[params.kind]) {
+  const bypassCap =
+    Boolean(params.honorSpawnedTile) && params.kind === 'ASSIST_REWARD';
+  if (!bypassCap && usedToday >= DAILY_SPECIAL_TILE_CAPS[params.kind]) {
     return { state, applied: false, gemsGranted: 0 };
   }
 
@@ -526,7 +529,7 @@ export function unlockCosmeticByAd(
 export function grantAssistByAd(
   state: EconomyState,
   assistType: 'SHUFFLE' | 'HINT' | 'UNDO' | 'RESCUE_BUNDLE',
-  amount = 2
+  amount = 1
 ): EconomyState {
   const safeAmount = Math.max(1, Math.min(5, Math.floor(amount)));
   if (assistType === 'RESCUE_BUNDLE') {
@@ -563,7 +566,7 @@ export function grantVerifiedAdAssist(
   state: EconomyState,
   assistType: 'SHUFFLE' | 'HINT' | 'UNDO' | 'RESCUE_BUNDLE',
   adNonce: string,
-  amount = 2
+  amount = 1
 ): { state: EconomyState; applied: boolean } {
   const nonceKey = `assist_ad_${adNonce}`;
   if (!adNonce || state.processedTxIds.includes(nonceKey)) {
@@ -669,11 +672,6 @@ export function grantMilestoneRewardIfEligible(
     nextState = {
       ...res.state,
       claimedMilestoneLevels: [...nextState.claimedMilestoneLevels, clearedLevel],
-      assistance: {
-        ...nextState.assistance,
-        hintsRemaining: nextState.assistance.hintsRemaining + 1,
-        shufflesRemaining: nextState.assistance.shufflesRemaining + 1,
-      },
     };
     if (res.applied) bonusGems = 10;
   }
@@ -683,54 +681,54 @@ export function grantMilestoneRewardIfEligible(
 
 const DAILY_GIFT_POOL: DailyGiftReward[] = [
   {
-    id: 'gift_gems_15',
+    id: 'gift_gems_12',
     kind: 'GEMS',
-    gems: 15,
-    titleEn: '+15 Bamboo Gems',
-    titleAr: '+15 جوهرة خيزران',
+    gems: 12,
+    titleEn: '+12 Bamboo Gems',
+    titleAr: '+12 جوهرة خيزران',
   },
   {
-    id: 'gift_gems_25',
+    id: 'gift_gems_18',
     kind: 'GEMS',
-    gems: 25,
-    titleEn: '+25 Emerald Gems',
-    titleAr: '+25 جوهرة زمردية',
+    gems: 18,
+    titleEn: '+18 Emerald Gems',
+    titleAr: '+18 جوهرة زمردية',
   },
   {
     id: 'gift_hint_bundle',
     kind: 'MIXED_TREASURE',
-    gems: 8,
+    gems: 5,
     assistType: 'HINT',
-    assistAmount: 2,
-    titleEn: '+2 Hints & +8 Gems',
-    titleAr: '+2 تلميح و+8 جواهر',
+    assistAmount: 1,
+    titleEn: '+1 Hint & +5 Gems',
+    titleAr: '+1 تلميح و+5 جواهر',
   },
   {
     id: 'gift_undo_bundle',
     kind: 'MIXED_TREASURE',
-    gems: 8,
+    gems: 5,
     assistType: 'UNDO',
-    assistAmount: 2,
-    titleEn: '+2 Undos & +8 Gems',
-    titleAr: '+2 تراجع و+8 جواهر',
+    assistAmount: 1,
+    titleEn: '+1 Undo & +5 Gems',
+    titleAr: '+1 تراجع و+5 جواهر',
   },
   {
     id: 'gift_shuffle_bundle',
     kind: 'MIXED_TREASURE',
-    gems: 12,
+    gems: 6,
     assistType: 'SHUFFLE',
     assistAmount: 1,
-    titleEn: '+1 Shuffle & +12 Gems',
-    titleAr: '+1 خلط و+12 جوهرة',
+    titleEn: '+1 Shuffle & +6 Gems',
+    titleAr: '+1 خلط و+6 جواهر',
   },
   {
-    id: 'gift_hints_3',
+    id: 'gift_hints_1',
     kind: 'ASSIST_BUNDLE',
     gems: 0,
     assistType: 'HINT',
-    assistAmount: 3,
-    titleEn: '+3 Free Hints',
-    titleAr: '+3 تلميحات مجانية',
+    assistAmount: 1,
+    titleEn: '+1 Free Hint',
+    titleAr: '+1 تلميح مجاني',
   },
 ];
 
@@ -835,9 +833,9 @@ export interface DailyAidShopItem {
 }
 
 export const ASSIST_REFILL_GEM_COST: Record<'HINT' | 'UNDO' | 'SHUFFLE', number> = {
-  HINT: 15,
-  UNDO: 15,
-  SHUFFLE: 20,
+  HINT: 20,
+  UNDO: 20,
+  SHUFFLE: 25,
 };
 
 export const DAILY_AID_SHOP_ITEMS: DailyAidShopItem[] = [
@@ -848,7 +846,7 @@ export const DAILY_AID_SHOP_ITEMS: DailyAidShopItem[] = [
     titleAr: '+2 تلميح للمطابقة',
     descEn: 'Highlights an open matching pair immediately, including concealed tiles.',
     descAr: 'يُظهر زوجًا متاحًا للمطابقة فورًا حتى لو كان مقلوبًا.',
-    priceGems: 15,
+    priceGems: 20,
     hints: 2,
     undos: 0,
     shuffles: 0,
@@ -860,7 +858,7 @@ export const DAILY_AID_SHOP_ITEMS: DailyAidShopItem[] = [
     titleAr: '+2 تراجع آمن',
     descEn: 'Step back cleanly and reclaim any tray tile without penalty.',
     descAr: 'تراجع بسلاسة واستعد البلاطات إلى موضعها على اللوح.',
-    priceGems: 15,
+    priceGems: 20,
     hints: 0,
     undos: 2,
     shuffles: 0,
@@ -872,7 +870,7 @@ export const DAILY_AID_SHOP_ITEMS: DailyAidShopItem[] = [
     titleAr: '+2 خلط مُتحقّق منه',
     descEn: 'Rearranges all remaining tiles into a solver-verified winnable board.',
     descAr: 'يعيد ترتيب البلاطات المتبقية في تشكيل مضمون الحل.',
-    priceGems: 20,
+    priceGems: 25,
     hints: 0,
     undos: 0,
     shuffles: 2,
@@ -884,7 +882,7 @@ export const DAILY_AID_SHOP_ITEMS: DailyAidShopItem[] = [
     titleAr: 'حزمة المساعدات الكاملة (+2 لكل أداة)',
     descEn: 'Stock up with +2 Hints, +2 Undos, and +2 Shuffles at a 10-Gem savings.',
     descAr: 'احصل على +2 تلميح و+2 تراجع و+2 خلط بتوفير 10 جواهر.',
-    priceGems: 40,
+    priceGems: 55,
     hints: 2,
     undos: 2,
     shuffles: 2,
@@ -1488,6 +1486,179 @@ export function claimMiniGameReward(
   return {
     state: nextState,
     applied: true,
+  };
+}
+
+export type WinStreakChestTier = 'RARE' | 'EPIC' | 'LEGENDARY';
+export type WinStreakChestKind =
+  | 'COSMETIC'
+  | 'GEMS_JACKPOT'
+  | 'ASSIST_BUNDLE'
+  | 'COMBO_PACK';
+
+export interface WinStreakChestReward {
+  id: string;
+  tier: WinStreakChestTier;
+  kind: WinStreakChestKind;
+  gems: number;
+  hints: number;
+  undos: number;
+  shuffles: number;
+  unlockedCosmeticId?: string;
+  unlockedCosmeticNameEn?: string;
+  unlockedCosmeticNameAr?: string;
+  unlockedCosmeticCategory?: CosmeticCategory;
+  unlockedCosmeticRarity?: ItemRarity;
+  unlockedCosmeticAccent?: string;
+  unlockedCosmeticBg?: string;
+  bonusConvertedFromOwned?: boolean;
+}
+
+export function rollAndGrantWinStreakChest(
+  state: EconomyState,
+  options?: { nowMs?: number; rng?: () => number }
+): { state: EconomyState; reward: WinStreakChestReward } {
+  const nowMs = options?.nowMs ?? Date.now();
+  const rng = options?.rng ?? Math.random;
+  const roll = rng();
+  const chestId = `win_chest_${nowMs}_${Math.floor(rng() * 1_000_000)}`;
+
+  let tier: WinStreakChestTier = 'RARE';
+  let kind: WinStreakChestKind = 'GEMS_JACKPOT';
+  let gems = 65;
+  let hints = 0;
+  let undos = 0;
+  let shuffles = 0;
+  let unlockedCosmetic: CosmeticItem | undefined;
+  let bonusConvertedFromOwned = false;
+
+  if (roll < 0.32) {
+    // Reward an unowned cosmetic skin, board, match effect, particle effect, or background
+    const ownedSet = new Set(state.ownedCosmetics ?? []);
+    const candidates = COSMETICS_CATALOG.filter(
+      (item) =>
+        item.priceGems > 0 &&
+        !item.motionEffect &&
+        !ownedSet.has(item.id)
+    );
+    if (candidates.length > 0) {
+      unlockedCosmetic = candidates[Math.floor(rng() * candidates.length)];
+      kind = 'COSMETIC';
+      tier =
+        unlockedCosmetic.rarity === 'LEGENDARY'
+          ? 'LEGENDARY'
+          : unlockedCosmetic.rarity === 'EPIC'
+            ? 'EPIC'
+            : 'RARE';
+      gems = 25;
+      shuffles = rng() < 0.5 ? 1 : 0;
+      hints = shuffles === 0 ? 1 : 0;
+    } else {
+      // Every eligible cosmetic is owned -> grant a Legendary gem vault instead
+      kind = 'GEMS_JACKPOT';
+      tier = 'LEGENDARY';
+      gems = 120;
+      shuffles = 1;
+      hints = 1;
+      bonusConvertedFromOwned = true;
+    }
+  } else if (roll < 0.58) {
+    // Generous Emerald Gem Vault
+    kind = 'GEMS_JACKPOT';
+    const steps = [65, 75, 85, 95];
+    gems = steps[Math.floor(rng() * steps.length)];
+    tier = gems >= 85 ? 'EPIC' : 'RARE';
+    if (rng() < 0.5) {
+      shuffles = 1;
+    } else {
+      hints = 1;
+    }
+  } else if (roll < 0.8) {
+    // Master Assist Trio + Gems
+    kind = 'ASSIST_BUNDLE';
+    tier = 'RARE';
+    gems = 35;
+    hints = 1;
+    undos = 1;
+    shuffles = 1;
+  } else {
+    // Royal Combo Pack (focused assist x2 + Gems)
+    kind = 'COMBO_PACK';
+    tier = 'EPIC';
+    gems = 55;
+    const focusPick = rng();
+    if (focusPick < 0.34) {
+      hints = 2;
+    } else if (focusPick < 0.67) {
+      undos = 2;
+    } else {
+      shuffles = 2;
+    }
+  }
+
+  const labelEn = unlockedCosmetic
+    ? `5-Win Chest: ${unlockedCosmetic.nameEn}`
+    : kind === 'GEMS_JACKPOT'
+      ? '5-Win Chest: Gem Vault'
+      : kind === 'ASSIST_BUNDLE'
+        ? '5-Win Chest: Assist Trio'
+        : '5-Win Chest: Royal Pack';
+  const labelAr = unlockedCosmetic
+    ? `صندوق 5 انتصارات: ${unlockedCosmetic.nameAr}`
+    : kind === 'GEMS_JACKPOT'
+      ? 'صندوق 5 انتصارات: خزنة الجواهر'
+      : kind === 'ASSIST_BUNDLE'
+        ? 'صندوق 5 انتصارات: حزمة المساعدات'
+        : 'صندوق 5 انتصارات: الحزمة الملكية';
+
+  const credit = creditGems(state, {
+    idempotencyKey: chestId,
+    type: 'STREAK_MILESTONE',
+    amount: gems,
+    labelEn,
+    labelAr,
+    nowMs,
+  });
+
+  const nextOwned = unlockedCosmetic
+    ? Array.from(new Set([...(credit.state.ownedCosmetics ?? []), unlockedCosmetic.id]))
+    : credit.state.ownedCosmetics;
+
+  const nextState: EconomyState = {
+    ...credit.state,
+    ownedCosmetics: nextOwned,
+    assistance: {
+      ...credit.state.assistance,
+      hintsRemaining: credit.state.assistance.hintsRemaining + hints,
+      undosRemaining: credit.state.assistance.undosRemaining + undos,
+      shufflesRemaining: credit.state.assistance.shufflesRemaining + shuffles,
+    },
+  };
+
+  return {
+    state: nextState,
+    reward: {
+      id: chestId,
+      tier,
+      kind,
+      gems,
+      hints,
+      undos,
+      shuffles,
+      ...(unlockedCosmetic
+        ? {
+            unlockedCosmeticId: unlockedCosmetic.id,
+            unlockedCosmeticNameEn: unlockedCosmetic.nameEn,
+            unlockedCosmeticNameAr: unlockedCosmetic.nameAr,
+            unlockedCosmeticCategory: unlockedCosmetic.category,
+            unlockedCosmeticRarity: unlockedCosmetic.rarity,
+            unlockedCosmeticAccent: unlockedCosmetic.previewAccent,
+            unlockedCosmeticBg:
+              unlockedCosmetic.tileFaceBg || unlockedCosmetic.boardGradient,
+          }
+        : {}),
+      ...(bonusConvertedFromOwned ? { bonusConvertedFromOwned: true } : {}),
+    },
   };
 }
 

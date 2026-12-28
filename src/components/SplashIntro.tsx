@@ -183,6 +183,7 @@ export const SplashIntro: React.FC<SplashIntroProps> = ({
   const isReadyRef = useRef<boolean>(isReady);
   const completedRef = useRef(false);
   const audioTriggeredRef = useRef(false);
+  const startedOnceRef = useRef(false);
   const timersRef = useRef<number[]>([]);
 
   isReadyRef.current = isReady;
@@ -195,6 +196,8 @@ export const SplashIntro: React.FC<SplashIntroProps> = ({
   };
 
   useEffect(() => {
+    if (startedOnceRef.current) return;
+    startedOnceRef.current = true;
     completedRef.current = false;
     clearScheduled();
 
@@ -609,7 +612,8 @@ export const SplashIntro: React.FC<SplashIntroProps> = ({
               <img
                 src="/marmar-icon-512.png"
                 alt={t.brandName}
-                decoding="async"
+                decoding="sync"
+                loading="eager"
                 className="w-full h-full object-cover scale-[1.06]"
               />
               {/* Soft unhurried diagonal sheen sweep */}

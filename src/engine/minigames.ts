@@ -1562,14 +1562,18 @@ export function rollMiniGamePrize(
   const assistRoll = rand();
   let assistType: 'HINT' | 'UNDO' | 'SHUFFLE' | undefined;
   let assistAmount: number | undefined;
-  if (stars === 3 || streakAfterWin % 2 === 0 || assistRoll > 0.42) {
+  if (
+    (puzzle.difficulty === 'MASTER' && stars === 3) ||
+    (streakAfterWin > 0 && streakAfterWin % 3 === 0) ||
+    assistRoll > 0.85
+  ) {
     const assistKinds: Array<'HINT' | 'UNDO' | 'SHUFFLE'> = [
       'HINT',
       'UNDO',
       'SHUFFLE',
     ];
     assistType = assistKinds[Math.floor(rand() * assistKinds.length)];
-    assistAmount = puzzle.difficulty === 'MASTER' && stars === 3 ? 2 : 1;
+    assistAmount = 1;
   }
 
   const rarity: MiniGamePrizeRarity =

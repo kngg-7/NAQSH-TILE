@@ -214,24 +214,26 @@ function hslToHex(h: number, s: number, l: number): string {
   return `#${toHex(r)}${toHex(g)}${toHex(b)}`.toUpperCase();
 }
 
-interface TilePacksModalProps {
+export interface TilePacksPanelProps {
   t: Translations;
   lang: Language;
   preferences: PlayerState['preferences'];
   reducedMotion?: boolean;
   onApplyTilePack: (pack: TileMaterialPack) => void;
   onUpdateCustomColor: (hex: string | null) => void;
+}
+
+interface TilePacksModalProps extends TilePacksPanelProps {
   onClose: () => void;
 }
 
-export const TilePacksModal: React.FC<TilePacksModalProps> = ({
+export const TilePacksPanel: React.FC<TilePacksPanelProps> = ({
   t,
   lang,
   preferences,
   reducedMotion = false,
   onApplyTilePack,
   onUpdateCustomColor,
-  onClose,
 }) => {
   const rtl = isRtlLanguage(lang);
   const copy = STUDIO_COPY[lang] ?? STUDIO_COPY.en;
@@ -327,43 +329,8 @@ export const TilePacksModal: React.FC<TilePacksModalProps> = ({
   const reticleY = clamp(((96 - light) / 88) * 100, 4, 96);
 
   return (
-    <div
-      onClick={onClose}
-      className="fixed inset-0 z-50 bg-black/68 backdrop-blur-[4px] flex items-center justify-center p-3 sm:p-5"
-    >
-      <motion.div
-        onClick={(e) => e.stopPropagation()}
-        initial={reducedMotion ? false : { opacity: 0, scale: 0.94, y: 14 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
-        className="w-full max-w-2xl max-h-[90vh] rounded-3xl bg-gradient-to-b from-[#112620]/98 via-[#0B1B17]/98 to-[#07120F]/99 border border-[#F5C451]/45 flex flex-col overflow-hidden shadow-[0_28px_72px_rgba(0,0,0,0.82)]"
-      >
-        {/* Standardized Header with top-start BackButton */}
-        <header className="px-4 sm:px-5 py-3.5 border-b border-white/10 bg-gradient-to-r from-[#133329]/85 via-[#0E261F]/85 to-[#133329]/85 flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
-            <BackButton
-              lang={lang}
-              label={t.backBtnLabel}
-              onClick={onClose}
-              tone="emerald"
-            />
-            <div className="w-10 h-10 rounded-full bg-gradient-to-b from-[#9333EA]/45 to-[#581C87]/75 border border-[#E879F9]/60 text-[#F5D0FE] inline-flex items-center justify-center shrink-0 shadow-[0_0_16px_rgba(232,121,249,0.28),inset_0_1.5px_0_rgba(255,255,255,0.3)]">
-              <Palette className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <h2 className="font-display text-lg sm:text-xl font-bold text-[#FDFBF4] truncate">
-                {t.tilePacksTitle}
-              </h2>
-              <p className="text-[11px] text-[#A8D5BD] truncate">
-                {t.tilePacksSubtitle}
-              </p>
-            </div>
-          </div>
-        </header>
-
-        {/* Scrollable Content */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-5">
-          {/* Live Hero Showcase of Active Pack */}
+    <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-5">
+      {/* Live Hero Showcase of Active Pack */}
           <section
             className="relative rounded-2xl border p-4 sm:p-5 overflow-hidden"
             style={{
@@ -508,8 +475,16 @@ export const TilePacksModal: React.FC<TilePacksModalProps> = ({
                   {/* Pack Details */}
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-bold text-[#FDFBF4] truncate">
-                        {rtl ? pack.nameAr : pack.nameEn}
+                      <span className="inline-flex items-center gap-1.5 min-w-0">
+                        <span className="text-sm font-bold text-[#FDFBF4] truncate">
+                          {rtl ? pack.nameAr : pack.nameEn}
+                        </span>
+                        {(pack.id === 'pack_turquoise_oasis' ||
+                          pack.id === 'pack_royal_plum') && (
+                          <span className="px-1.5 py-0.5 rounded-full bg-[#10B981]/25 border border-[#34D399]/60 text-[9px] font-extrabold text-[#6EE7B7] shrink-0 leading-none">
+                            {rtl ? 'جديد' : 'NEW'}
+                          </span>
+                        )}
                       </span>
                       {selected ? (
                         <span className="w-6 h-6 rounded-full bg-gradient-to-b from-[#FDE047] to-[#D97706] text-[#141310] inline-flex items-center justify-center shrink-0 shadow">
@@ -860,8 +835,60 @@ export const TilePacksModal: React.FC<TilePacksModalProps> = ({
               })}
             </div>
           </section>
-        </div>
-      </motion.div>
     </div>
   );
 };
+
+export const TilePacksModal: React.FC<TilePacksModalProps> = ({
+  t,
+  lang,
+  preferences,
+  reducedMotion = false,
+  onApplyTilePack,
+  onUpdateCustomColor,
+  onClose,
+}) => (
+  <div
+    onClick={onClose}
+    className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-3 sm:p-5"
+  >
+    <motion.div
+      onClick={(e) => e.stopPropagation()}
+      initial={reducedMotion ? false : { opacity: 0, scale: 0.94, y: 14 }}
+      animate={{ opacity: 1, scale: 1, y: 0 }}
+      transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
+      className="w-full max-w-2xl max-h-[90vh] rounded-3xl bg-gradient-to-b from-[#112620]/98 via-[#0B1B17]/98 to-[#07120F]/99 border border-[#F5C451]/45 flex flex-col overflow-hidden shadow-[0_28px_72px_rgba(0,0,0,0.82)]"
+    >
+      <header className="px-4 sm:px-5 py-3.5 border-b border-white/10 bg-gradient-to-r from-[#133329]/85 via-[#0E261F]/85 to-[#133329]/85 flex items-center justify-between gap-3 shrink-0">
+        <div className="flex items-center gap-3 min-w-0">
+          <BackButton
+            lang={lang}
+            label={t.backBtnLabel}
+            onClick={onClose}
+            tone="emerald"
+          />
+          <div className="w-10 h-10 rounded-full bg-gradient-to-b from-[#9333EA]/45 to-[#581C87]/75 border border-[#E879F9]/60 text-[#F5D0FE] inline-flex items-center justify-center shrink-0 shadow-[0_0_16px_rgba(232,121,249,0.28),inset_0_1.5px_0_rgba(255,255,255,0.3)]">
+            <Palette className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <h2 className="font-display text-lg sm:text-xl font-bold text-[#FDFBF4] truncate">
+              {t.tilePacksTitle}
+            </h2>
+            <p className="text-[11px] text-[#A8D5BD] truncate">
+              {t.tilePacksSubtitle}
+            </p>
+          </div>
+        </div>
+      </header>
+
+      <TilePacksPanel
+        t={t}
+        lang={lang}
+        preferences={preferences}
+        reducedMotion={reducedMotion}
+        onApplyTilePack={onApplyTilePack}
+        onUpdateCustomColor={onUpdateCustomColor}
+      />
+    </motion.div>
+  </div>
+);

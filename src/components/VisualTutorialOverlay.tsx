@@ -244,7 +244,7 @@ export const VisualTutorialOverlay: React.FC<VisualTutorialOverlayProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/55 backdrop-blur-[3px] flex items-center justify-center p-4 sm:p-6"
+      className="fixed inset-0 z-50 bg-black/74 flex items-center justify-center p-4 sm:p-6"
       role="dialog"
       aria-modal="true"
     >

@@ -275,19 +275,19 @@ const MahjongBoardImpl: React.FC<MahjongBoardProps> = ({
     const padX = Math.max(6, Math.min(18, boxSize.width * 0.015));
     const padY = Math.max(6, Math.min(16, boxSize.height * 0.015));
 
-    const availW = Math.max(240, boxSize.width - padX * 2);
-    const availH = Math.max(240, boxSize.height - padY * 2);
+    const availW = Math.max(120, boxSize.width - padX * 2);
+    const availH = Math.max(120, boxSize.height - padY * 2);
 
     // Centered vertical pyramid rise: upper floors sit centered over the 2 supporting tiles below
     // and lift vertically by depthRiseY so all 3 pyramid floors read crisply without horizontal drift.
     const widthFactor = spanXUnits / 2 + 0.08;
-    const heightFactor = (spanYUnits / 2) * 1.24 + bounds.maxZ * 0.1 + 0.16;
+    const heightFactor = (spanYUnits / 2) * 1.24 + bounds.maxZ * 0.1 + 0.22;
 
     const maxTileWByWidth = availW / widthFactor;
     const maxTileWByHeight = availH / heightFactor;
 
     const fittedMaxTileW = Math.floor(Math.min(maxTileWByWidth, maxTileWByHeight));
-    const tileW = Math.max(40, Math.min(168, fittedMaxTileW));
+    const tileW = Math.max(26, Math.min(168, fittedMaxTileW));
     const tileH = Math.round(tileW * 1.24);
 
     const halfW = tileW / 2;
@@ -318,13 +318,14 @@ const MahjongBoardImpl: React.FC<MahjongBoardProps> = ({
   return (
     <div
       ref={containerRef}
-      className="relative flex-1 w-full h-full flex items-center justify-center overflow-hidden"
+      className="relative flex-1 min-h-0 w-full h-full flex items-center justify-center overflow-hidden"
     >
       {boardTheme.id !== 'board_emerald_botanical' &&
         boardTheme.boardImage &&
         !boardImgFailed && (
           <img
-            decoding="async"
+            decoding="sync"
+            loading="eager"
             src={boardTheme.boardImage}
             alt={boardTheme.nameEn}
             referrerPolicy="no-referrer"
@@ -339,7 +340,7 @@ const MahjongBoardImpl: React.FC<MahjongBoardProps> = ({
           viewBox="0 0 800 600"
           preserveAspectRatio="none"
           aria-hidden="true"
-          className="absolute inset-0 w-full h-full pointer-events-none select-none opacity-35"
+          className="board-pattern-svg absolute inset-0 w-full h-full pointer-events-none select-none opacity-35"
         >
           {boardTheme.boardPatternId === 'COMPASS' && (
             <g fill="none" stroke="#93C5FD" strokeWidth="1.2">
@@ -384,30 +385,40 @@ const MahjongBoardImpl: React.FC<MahjongBoardProps> = ({
         </svg>
       )}
 
-      {/* Subtle Screen-Edge Combo / Double Points Milestone Glow */}
-      {(comboTier === 'HIGH' || comboTier === 'MAX' || doubleScoreActive) && (
+      {/* Dynamic Escalating Board Edge Combo Glow (x3 Emerald, x5 Gold, x8+ Molten Gold/Crimson) */}
+      {(comboCount >= 3 || comboTier === 'HIGH' || comboTier === 'MAX' || doubleScoreActive) && (
         <div
           aria-hidden="true"
-          className="pointer-events-none fixed inset-0 z-10 transition-all duration-700 ease-out"
+          className="pointer-events-none fixed inset-0 z-10 transition-all duration-500 ease-out"
           style={{
             boxShadow: doubleScoreActive
-              ? 'inset 0 0 58px rgba(245, 196, 81, 0.2)'
-              : comboTier === 'MAX'
-                ? 'inset 0 0 58px rgba(239, 68, 68, 0.2)'
-                : 'inset 0 0 46px rgba(245, 196, 81, 0.16)',
+              ? 'inset 0 0 64px rgba(245, 196, 81, 0.26), inset 0 0 0 2px rgba(253, 224, 71, 0.34)'
+              : comboCount >= 8 || comboTier === 'MAX'
+                ? 'inset 0 0 68px rgba(249, 115, 22, 0.28), inset 0 0 0 2px rgba(253, 224, 71, 0.44)'
+                : comboCount >= 5 || comboTier === 'HIGH'
+                  ? 'inset 0 0 56px rgba(245, 196, 81, 0.24), inset 0 0 0 1.5px rgba(253, 224, 71, 0.3)'
+                  : 'inset 0 0 46px rgba(52, 211, 153, 0.2), inset 0 0 0 1px rgba(110, 231, 183, 0.26)',
           }}
         />
       )}
 
-      {/* Centered Layered Tile Stage */}
+      {/* Centered Layered Tile Stage with subtle escalating combo frame halo */}
       <div
         key={`${stageDealKey}-${shufflePulse}`}
-        className={`relative transition-opacity duration-200 ${
+        className={`relative isolate z-0 rounded-2xl transition-all duration-300 ${
           boardShaking ? 'animate-board-shake' : ''
         }`}
         style={{
           width: `${layout.boardPixelW}px`,
           height: `${layout.boardPixelH}px`,
+          boxShadow:
+            comboCount >= 8
+              ? '0 0 38px rgba(249, 115, 22, 0.28), 0 0 16px rgba(253, 224, 71, 0.24)'
+              : comboCount >= 5
+                ? '0 0 30px rgba(245, 196, 81, 0.22)'
+                : comboCount >= 3
+                  ? '0 0 22px rgba(52, 211, 153, 0.18)'
+                  : undefined,
         }}
       >
         {(() => {
@@ -496,7 +507,10 @@ const MahjongBoardImpl: React.FC<MahjongBoardProps> = ({
 
           const isCoveredFromAbove = coveredIds.has(tile.id);
 
-          const bevelPx = Math.max(4, Math.min(11, Math.round(layout.tileW * 0.082)));
+          const isCompactPhone = boxSize.width > 0 && boxSize.width < 380;
+          const bevelPx = isCompactPhone
+            ? Math.max(3, Math.min(7, Math.round(layout.tileW * 0.062)))
+            : Math.max(4, Math.min(11, Math.round(layout.tileW * 0.082)));
           const shadowBlur = 8 + tile.z * 4;
           const activePack = getTileMaterialPackById(activeTilePackId);
           const customPalette = customTileColor
@@ -714,9 +728,9 @@ const MahjongBoardImpl: React.FC<MahjongBoardProps> = ({
                 } as React.CSSProperties
               }
               className={`absolute ${tileRadiusClass} ${
-                largeHighContrastTiles ? 'border-2' : 'border-[1.5px]'
+                largeHighContrastTiles ? 'border-2' : isCompactPhone ? 'border' : 'border-[1.5px]'
               } ${
-                isFaceDownTile ? 'p-0' : 'p-1'
+                isFaceDownTile ? 'p-0' : isCompactPhone ? 'p-[2px]' : 'p-1'
               } flex flex-col items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5C451] ${
                 isDealingNow && !isShaking ? 'animate-tile-deal' : ''
               } ${isShaking ? 'animate-tile-shake' : ''} ${
@@ -811,7 +825,9 @@ const MahjongBoardImpl: React.FC<MahjongBoardProps> = ({
                   >
                     {showTileCodes && !specialKind && (
                       <span
-                        className="absolute top-0.5 start-1.5 text-[10px] leading-none font-mono-tabular font-semibold opacity-65"
+                        dir="ltr"
+                        translate="no"
+                        className="notranslate absolute top-0.5 start-1.5 text-[10px] leading-none font-mono-tabular font-semibold opacity-65"
                         style={{ color: isDarkCustomFace ? '#E2E8F0' : inkPrimary }}
                       >
                         {tile.face.cornerCode}
@@ -846,14 +862,20 @@ const MahjongBoardImpl: React.FC<MahjongBoardProps> = ({
                 <>
                   {showTileCodes && !specialKind && (
                     <span
-                      className="absolute top-0.5 start-1.5 text-[10px] leading-none font-mono-tabular font-semibold opacity-65 pointer-events-none"
+                      dir="ltr"
+                      translate="no"
+                      className={`notranslate absolute top-0.5 start-1 leading-none font-mono-tabular font-semibold opacity-65 pointer-events-none ${
+                        isCompactPhone ? 'text-[8.5px]' : 'text-[10px] sm:start-1.5'
+                      }`}
                       style={{ color: isDarkCustomFace ? '#E2E8F0' : inkPrimary }}
                     >
                       {tile.face.cornerCode}
                     </span>
                   )}
                   <div
-                    className={`w-[90%] h-[90%] pointer-events-none relative flex items-center justify-center ${
+                    className={`${
+                      isCompactPhone ? 'w-[96%] h-[96%]' : 'w-[90%] h-[90%]'
+                    } pointer-events-none relative flex items-center justify-center ${
                       largeHighContrastTiles ? 'scale-[1.12] contrast-115 saturate-115' : ''
                     }`}
                   >
@@ -1161,7 +1183,7 @@ const MahjongBoardImpl: React.FC<MahjongBoardProps> = ({
               {isHinted && (
                 <div
                   aria-hidden="true"
-                  className={`pointer-events-none absolute -inset-[2px] ${tileRadiusClass} ring-2 ring-[#FDE047] shadow-[0_0_0_2px_rgba(212,175,55,0.85),0_0_18px_rgba(245,196,81,0.7)] z-20 will-change-transform ${
+                  className={`pointer-events-none absolute -inset-[2px] ${tileRadiusClass} ring-2 ring-[#FDE047] shadow-[0_0_0_2px_rgba(212,175,55,0.85),0_0_18px_rgba(245,196,81,0.7)] z-20 ${
                     !reducedMotion ? 'animate-hint-pulse' : ''
                   }`}
                 />

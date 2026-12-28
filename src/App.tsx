@@ -13,8 +13,8 @@ import {
   PauseModal,
   RewardedAssistModal,
   VictoryModal,
-  WinStreakChestModal,
 } from './components/GameModals.tsx';
+import { WinStreakChestModal } from './components/WinStreakChestModal.tsx';
 import { AmbientParticles } from './components/AmbientParticles.tsx';
 import {
   BottomCircularControls,
@@ -52,7 +52,6 @@ import {
 import { MiniGameStageBoard } from './components/MiniGameStageBoard.tsx';
 import { OfflineIndicator } from './components/PWAInstallBanner.tsx';
 import { SanctuaryAlbumModal } from './components/SanctuaryAlbumModal.tsx';
-import { TilePacksModal } from './components/TilePacksModal.tsx';
 import { TitleScreen } from './components/TitleScreen.tsx';
 import { VisualTutorialOverlay } from './components/VisualTutorialOverlay.tsx';
 import {
@@ -185,6 +184,8 @@ import {
   purchaseDailyAid,
   purchaseGemGiftBox,
   recordVerifiedCosmeticAdReward,
+  rollAndGrantWinStreakChest,
+  WinStreakChestReward,
 } from './store/economy.ts';
 import {
   fetchGlobalLeaderboard,
@@ -252,7 +253,20 @@ type ActiveHubModal =
 
 export default function App() {
   const [player, setPlayer] = useState<PlayerState>(() => loadPlayerState());
-  const [showLaunchSplash, setShowLaunchSplash] = useState<boolean>(true);
+  const [showLaunchSplash, setShowLaunchSplash] = useState<boolean>(() => {
+    try {
+      const now = Date.now();
+      const raw = window.sessionStorage.getItem('marmar_last_splash_ms');
+      const last = raw ? Number(raw) : 0;
+      if (last > 0 && now - last < 15_000) {
+        return false;
+      }
+      window.sessionStorage.setItem('marmar_last_splash_ms', String(now));
+      return true;
+    } catch {
+      return true;
+    }
+  });
   const [bootReady, setBootReady] = useState<boolean>(false);
   const [phase, setPhase] = useState<GamePhase>('TITLE_MENU');
   const [hubModal, setHubModal] = useState<ActiveHubModal>(null);
@@ -271,7 +285,7 @@ export default function App() {
   const [feedbackBanner, setFeedbackBanner] = useState<string | null>(null);
   const [previewItemId, setPreviewItemId] = useState<string | null>(null);
   const [storeInitialTab, setStoreInitialTab] =
-    useState<StoreSectionTab>('COSMETICS');
+    useState<StoreSectionTab>('TILE_PACKS');
   const [missionsInitialTab, setMissionsInitialTab] =
     useState<'DAILY' | 'WEEKLY' | 'ACHIEVEMENTS'>('DAILY');
   const [pendingStartLevelAfterTutorial, setPendingStartLevelAfterTutorial] =
@@ -373,8 +387,8 @@ export default function App() {
   >('GENERAL');
   const [winChestModal, setWinChestModal] = useState<{
     open: boolean;
-    opened: boolean;
-  }>({ open: false, opened: false });
+    reward: WinStreakChestReward | null;
+  }>({ open: false, reward: null });
   const [taskToastQueue, setTaskToastQueue] = useState<MissionDefinition[]>([]);
   const [highlightsTipsOpen, setHighlightsTipsOpen] = useState<boolean>(false);
 
@@ -438,7 +452,13 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    const handleMaintenancePause = () => {
+      clearPendingBoardTimers();
+      setPhase((cur) => (cur === 'PLAYING' ? 'PAUSED' : cur));
+    };
+    window.addEventListener('marmar:maintenance-pause', handleMaintenancePause);
     return () => {
+      window.removeEventListener('marmar:maintenance-pause', handleMaintenancePause);
       clearPendingBoardTimers();
       if (feedbackTimerRef.current !== null) window.clearTimeout(feedbackTimerRef.current);
       if (lockedTimerRef.current !== null) window.clearTimeout(lockedTimerRef.current);
@@ -547,6 +567,8 @@ export default function App() {
   useEffect(() => {
     document.documentElement.lang = lang;
     document.documentElement.dir = isRtlLanguage(lang) ? 'rtl' : 'ltr';
+    document.documentElement.setAttribute('translate', 'no');
+    document.documentElement.classList.add('notranslate');
   }, [lang]);
 
   // Initialize AdMob controller, hydrate custom audio track, fonts & initial data for launch readiness
@@ -666,6 +688,26 @@ export default function App() {
     player.preferences.musicShuffle,
     player.preferences.musicRepeat,
   ]);
+
+  // Sync Graphics Quality & Target FPS Cap to root dataset for lightweight CSS pacing
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const q = (player.preferences.graphicsQuality ?? 'HIGH').toLowerCase();
+    const fps = String(player.preferences.targetFps ?? 60);
+    document.documentElement.dataset.graphicsQuality = q;
+    document.documentElement.dataset.targetFps = fps;
+  }, [player.preferences.graphicsQuality, player.preferences.targetFps]);
+
+  // Pause heavy background CSS animations while an opaque modal covers the viewport
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const anyModalOpen =
+      hubModal !== null ||
+      winChestModal.open ||
+      dailyGiftModal.open ||
+      highlightsTipsOpen;
+    document.documentElement.dataset.modalOpen = anyModalOpen ? 'true' : 'false';
+  }, [hubModal, winChestModal.open, dailyGiftModal.open, highlightsTipsOpen]);
 
   useEffect(() => {
     soundEngine.setTrackChangeListener((context, nextId) => {
@@ -1819,15 +1861,26 @@ export default function App() {
           );
         }
         if (specialReward && !alreadyClaimedSpecial) {
-          const spBanner =
-            specialReward.kind === 'JACKPOT'
-              ? t.specialJackpotBanner
-              : specialReward.kind === 'RARE_TREASURE'
-                ? t.specialTreasureBanner
-                : specialReward.kind === 'ASSIST_REWARD'
-                  ? t.specialAssistBanner
-                  : t.specialBonusBanner;
-          showBanner(spBanner);
+          const specialTxKey = `special_${specialReward.pairSeedKey}`;
+          const alreadyProcessedGlobal =
+            livePlayer.economy.processedTxIds.includes(specialTxKey);
+          if (!alreadyProcessedGlobal) {
+            if (specialReward.kind === 'JACKPOT') {
+              showBanner(t.specialJackpotBanner);
+            } else if (specialReward.kind === 'RARE_TREASURE') {
+              showBanner(t.specialTreasureBanner);
+            } else if (specialReward.kind === 'ASSIST_REWARD') {
+              const assistName =
+                specialReward.assistType === 'UNDO'
+                  ? t.undo
+                  : specialReward.assistType === 'SHUFFLE'
+                    ? t.shuffle
+                    : t.hint;
+              showBanner(`${t.specialAssistBanner} (+1 ${assistName})`);
+            } else {
+              showBanner(t.specialBonusBanner);
+            }
+          }
         } else if (triggersDoubleWindow) {
           showBanner(t.doublePointsActivated);
         } else if (crownClearedNow) {
@@ -1908,6 +1961,7 @@ export default function App() {
             kind: activeSpecialReward.kind,
             assistType: activeSpecialReward.assistType,
             nowMs,
+            honorSpawnedTile: activeSpecialReward.kind === 'ASSIST_REWARD',
           });
           nextEconomy = specialClaim.state;
           specialGemsAwarded = specialClaim.gemsGranted;
@@ -2204,7 +2258,7 @@ export default function App() {
             });
             setPhase('VICTORY');
             if (earnedChestNow) {
-              setWinChestModal({ open: true, opened: false });
+              setWinChestModal({ open: true, reward: null });
             }
           }, victoryDelay);
 
@@ -2411,11 +2465,14 @@ export default function App() {
       t.crownShieldsDroppedBanner,
       t.doublePointsActivated,
       t.emberDefusedBanner,
+      t.hint,
       t.rareDropBanner,
+      t.shuffle,
       t.specialAssistBanner,
       t.specialBonusBanner,
       t.specialJackpotBanner,
       t.specialTreasureBanner,
+      t.undo,
     ]
   );
 
@@ -3428,6 +3485,7 @@ export default function App() {
         setMissionsInitialTab('DAILY');
         setHubModal('MISSIONS');
       } else if (target === 'TILE_PACKS') {
+        setStoreInitialTab('TILE_PACKS');
         setHubModal('TILE_PACKS');
       } else if (target === 'SETTINGS') {
         setSettingsInitialTab('GENERAL');
@@ -3672,7 +3730,7 @@ export default function App() {
         });
         setPhase('VICTORY');
         if (earnedChestGlobal) {
-          setWinChestModal({ open: true, opened: false });
+          setWinChestModal({ open: true, reward: null });
         }
       }, solveDelay);
     },
@@ -4027,6 +4085,7 @@ export default function App() {
       if (res.undone) {
         setMgHintActive(false);
         setMgHintTripleTileId(null);
+        setMgLastClearedTripleFaceId(null);
         setActiveMiniGame((prev) => (prev ? { ...prev, puzzle: res.puzzle } : prev));
       }
     } else if (p.mode === 'SEQUENCE_LINK') {
@@ -4158,37 +4217,30 @@ export default function App() {
     [lang, showBanner, t.winStreakRestoredBanner]
   );
 
-  const handleOpenWinChest = useCallback(() => {
-    setPlayer((prev) => {
-      const pending = prev.stats.pendingWinChests ?? 0;
-      if (pending <= 0) return prev;
-      const credit = creditGems(prev.economy, {
-        idempotencyKey: `win_chest_${Date.now()}`,
-        type: 'STREAK_MILESTONE',
-        amount: 80,
-        labelEn: '5-Win Streak Chest',
-        labelAr: 'صندوق سلسلة 5 انتصارات',
-      });
-      return {
-        ...prev,
-        economy: {
-          ...credit.state,
-          assistance: {
-            ...credit.state.assistance,
-            shufflesRemaining: credit.state.assistance.shufflesRemaining + 1,
-            hintsRemaining: credit.state.assistance.hintsRemaining + 1,
-            undosRemaining: credit.state.assistance.undosRemaining + 1,
-          },
-        },
-        stats: {
-          ...prev.stats,
-          pendingWinChests: pending - 1,
-        },
-      };
-    });
-    soundEngine.unlock();
-    soundEngine.playGemDrop();
-    setWinChestModal({ open: true, opened: true });
+  const handleOpenWinChest = useCallback((): WinStreakChestReward | null => {
+    const cur = playerRef.current;
+    const pending = cur.stats.pendingWinChests ?? 0;
+    if (pending <= 0) return null;
+    const rolled = rollAndGrantWinStreakChest(cur.economy);
+    const updatedPlayer = {
+      ...cur,
+      economy: rolled.state,
+      stats: {
+        ...cur.stats,
+        pendingWinChests: Math.max(0, pending - 1),
+      },
+    };
+    playerRef.current = updatedPlayer;
+    setPlayer(updatedPlayer);
+    setWinChestModal({ open: true, reward: rolled.reward });
+    return rolled.reward;
+  }, []);
+
+  const handleEquipChestCosmetic = useCallback((cosmeticId: string) => {
+    setPlayer((prev) => ({
+      ...prev,
+      economy: equipCosmetic(prev.economy, cosmeticId),
+    }));
   }, []);
 
   const handleApplyTilePack = useCallback((pack: TileMaterialPack) => {
@@ -4212,8 +4264,6 @@ export default function App() {
           ...prev.preferences,
           activeTilePackId: pack.id,
           customTileColor: null,
-          touchSfxPack: pack.touchSfxPack,
-          crushSfxPack: pack.crushSfxPack,
           hapticProfile: pack.hapticProfile,
         },
       };
@@ -4238,8 +4288,6 @@ export default function App() {
           ...prev.preferences,
           activeTilePackId: isNeon ? 'pack_ivory' : 'pack_neon',
           customTileColor: null,
-          touchSfxPack: isNeon ? 'ceramic' : 'crystal',
-          crushSfxPack: isNeon ? 'porcelain_shatter' : 'crystal_break',
         },
       };
     });
@@ -4440,7 +4488,7 @@ export default function App() {
       }
 
       setPlayer((prev) => {
-        const res = grantVerifiedAdAssist(prev.economy, target, adNonce, 2);
+        const res = grantVerifiedAdAssist(prev.economy, target, adNonce, 1);
         if (!res.applied) return prev;
         return {
           ...prev,
@@ -4633,8 +4681,46 @@ export default function App() {
     setShowLaunchSplash(false);
   }, []);
 
+  const showPersistentMenuWallpaper =
+    phase === 'TITLE_MENU' || phase === 'LEVEL_SELECT';
+
   return (
-    <div className="w-screen h-screen overflow-hidden bg-[#06251D] text-[#F4EFE4] flex flex-col">
+    <div className="fixed inset-0 w-full h-[100dvh] max-h-[100dvh] overflow-hidden bg-[#06251D] text-[#F4EFE4] flex flex-col">
+      {/* Persistent Single-Mount Wallpaper Layer (never unmounts or flashes blank tiles between Home & Level Select) */}
+      {showPersistentMenuWallpaper && (
+        <div
+          aria-hidden="true"
+          className="fixed inset-0 z-0 overflow-hidden pointer-events-none select-none"
+          style={{
+            background:
+              activeHomeWallpaper.boardGradient ||
+              'radial-gradient(circle at 50% 38%, #12563B 0%, #093524 46%, #051D13 100%)',
+            contain: 'strict',
+          }}
+        >
+          <img
+            key={`persistent-home-wp-${activeHomeWallpaper.id}`}
+            src={activeHomeWallpaper.boardImage || EMERALD_BACKDROP_IMAGE}
+            alt=""
+            decoding="sync"
+            loading="eager"
+            referrerPolicy="no-referrer"
+            className={`w-full h-full object-cover opacity-78 ${
+              !player.preferences.reducedMotion &&
+              activeHomeWallpaper.motionEffect === 'ROTATE_180'
+                ? 'animate-bg-rotate-180'
+                : !player.preferences.reducedMotion &&
+                    activeHomeWallpaper.motionEffect === 'PAN_SWAY'
+                  ? 'animate-bg-pan-sway'
+                  : !player.preferences.reducedMotion &&
+                      activeHomeWallpaper.motionEffect === 'BREATHE_DRIFT'
+                    ? 'animate-bg-breathe-drift'
+                    : ''
+            }`}
+          />
+        </div>
+      )}
+
       <AnimatePresence>
         {showLaunchSplash && (
           <SplashIntro
@@ -4650,11 +4736,11 @@ export default function App() {
         {phase === 'TITLE_MENU' ? (
           <motion.div
             key="screen-title"
-            initial={player.preferences.reducedMotion ? false : { opacity: 0, scale: 0.99 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={player.preferences.reducedMotion ? undefined : { opacity: 0, scale: 1.01 }}
-            transition={{ duration: motionDuration, ease: [0.22, 1, 0.36, 1] }}
-            className="w-full h-full flex flex-col"
+            initial={player.preferences.reducedMotion ? false : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={player.preferences.reducedMotion ? undefined : { opacity: 0 }}
+            transition={{ duration: player.preferences.reducedMotion ? 0 : 0.22, ease: [0.22, 1, 0.36, 1] }}
+            className="relative z-10 w-full h-full flex flex-col"
           >
             <TitleScreen
               t={t}
@@ -4675,6 +4761,8 @@ export default function App() {
               timedTasks={player.timedTasks ?? player.dailyProgress}
               weeklyTasks={player.weeklyProgress}
               reducedMotion={player.preferences.reducedMotion}
+              graphicsQuality={player.preferences.graphicsQuality ?? 'HIGH'}
+              targetFps={player.preferences.targetFps ?? 60}
               cloudUser={cloudUser}
               cloudSyncing={cloudSyncing}
               globalLeaderboardTop3={mergedGlobalLeaderboard.slice(0, 3)}
@@ -4703,7 +4791,10 @@ export default function App() {
                 setSettingsInitialTab(tab);
                 setHubModal('SETTINGS');
               }}
-              onOpenTilePacks={() => setHubModal('TILE_PACKS')}
+              onOpenTilePacks={() => {
+                setStoreInitialTab('TILE_PACKS');
+                setHubModal('TILE_PACKS');
+              }}
               onOpenSanctuary={() => setHubModal('SANCTUARY')}
               sanctuaryClaimableCount={claimableSanctuaryCount}
               onOpenOnboarding={() => {
@@ -4717,10 +4808,11 @@ export default function App() {
               winStreakCount={player.stats.winStreakCount ?? 0}
               lastLostWinStreak={player.stats.lastLostWinStreak ?? null}
               pendingWinChests={player.stats.pendingWinChests ?? 0}
-              onOpenWinChest={() => setWinChestModal({ open: true, opened: false })}
+              onOpenWinChest={() => setWinChestModal({ open: true, reward: null })}
               onRestoreStreakByAd={handleRestoreStreakByAd}
               onRestoreWinStreakByAd={handleRestoreWinStreakByAd}
               isNeonTheme={activeTileTheme.id === 'tile_neon_cyber'}
+              hideWallpaper
               onToggleLanguage={() =>
                 setPlayer((prev) => ({
                   ...prev,
@@ -4735,11 +4827,11 @@ export default function App() {
         ) : phase === 'LEVEL_SELECT' ? (
           <motion.div
             key="screen-level-select"
-            initial={player.preferences.reducedMotion ? false : { opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={player.preferences.reducedMotion ? undefined : { opacity: 0, y: -10 }}
-            transition={{ duration: motionDuration, ease: [0.22, 1, 0.36, 1] }}
-            className="w-full h-full flex flex-col"
+            initial={player.preferences.reducedMotion ? false : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={player.preferences.reducedMotion ? undefined : { opacity: 0 }}
+            transition={{ duration: player.preferences.reducedMotion ? 0 : 0.22, ease: [0.22, 1, 0.36, 1] }}
+            className="relative z-10 w-full h-full flex flex-col"
           >
             <LevelSelectScreen
               t={t}
@@ -4752,16 +4844,17 @@ export default function App() {
               onOpenStageRanking={(lv) => openLeaderboard('STAGE', lv)}
               onOpenDailyGift={handleOpenDailyGift}
               onBack={() => setPhase('TITLE_MENU')}
+              hideWallpaper
             />
           </motion.div>
         ) : (
           <motion.div
             key="screen-gameplay"
-            initial={player.preferences.reducedMotion ? false : { opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={player.preferences.reducedMotion ? undefined : { opacity: 0, y: -10 }}
-            transition={{ duration: motionDuration, ease: [0.22, 1, 0.36, 1] }}
-            className="relative flex-1 w-full h-full flex flex-col overflow-hidden"
+            initial={player.preferences.reducedMotion ? false : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={player.preferences.reducedMotion ? undefined : { opacity: 0 }}
+            transition={{ duration: player.preferences.reducedMotion ? 0 : 0.22, ease: [0.22, 1, 0.36, 1] }}
+            className="relative z-10 flex-1 min-h-0 w-full h-full flex flex-col overflow-hidden"
             style={{
               background:
                 activeBackgroundTheme.id !== 'bg_emerald_canopy'
@@ -4774,6 +4867,8 @@ export default function App() {
             {activeBackgroundTheme.id !== 'bg_emerald_canopy' &&
               activeBackgroundTheme.boardImage && (
                 <img
+                  decoding="sync"
+                  loading="eager"
                   src={activeBackgroundTheme.boardImage}
                   alt=""
                   aria-hidden="true"
@@ -4789,6 +4884,8 @@ export default function App() {
               activeBackgroundTheme.id === 'bg_emerald_canopy' && (
                 <>
                   <img
+                    decoding="sync"
+                    loading="eager"
                     src={EMERALD_BACKDROP_IMAGE}
                     alt=""
                     aria-hidden="true"
@@ -4904,7 +5001,7 @@ export default function App() {
                     }}
                   />
 
-                  <div className="relative z-10 flex-1 w-full max-w-[1100px] mx-auto flex flex-col overflow-hidden">
+                  <div className="relative z-10 flex-1 min-h-0 w-full max-w-[1100px] mx-auto flex flex-col overflow-hidden">
                     <AnimatePresence mode="wait">
                       <motion.div
                         key={`mg-stage-${activeMiniGame.levelNumber}-${activeMiniGame.puzzle.puzzleId}-${restartCount}`}
@@ -4920,7 +5017,7 @@ export default function App() {
                             : { opacity: 0, scale: 1.03, y: -12 }
                         }
                         transition={{ duration: motionDuration, ease: [0.22, 1, 0.36, 1] }}
-                        className="w-full h-full flex-1 flex flex-col"
+                        className="w-full h-full flex-1 min-h-0 flex flex-col"
                       >
                         <MiniGameStageBoard
                           t={t}
@@ -5040,13 +5137,15 @@ export default function App() {
                   customTileColor={player.preferences.customTileColor ?? null}
                 />
 
-                <div className="relative z-10 flex-1 w-full max-w-[1100px] mx-auto flex flex-col overflow-hidden">
+                <div className="relative z-10 flex-1 min-h-0 w-full max-w-[1100px] mx-auto flex flex-col overflow-hidden">
                   <AmbientParticles
                     variant={
                       activeTileTheme.id === 'tile_neon_cyber' ? 'neon' : 'emerald'
                     }
                     reducedMotion={player.preferences.reducedMotion}
                     density="board"
+                    graphicsQuality={player.preferences.graphicsQuality ?? 'HIGH'}
+                    targetFps={player.preferences.targetFps ?? 60}
                   />
                   <AnimatePresence mode="wait">
                     <motion.div
@@ -5063,7 +5162,7 @@ export default function App() {
                           : { opacity: 0, scale: 1.03, y: -12 }
                       }
                       transition={{ duration: motionDuration, ease: [0.22, 1, 0.36, 1] }}
-                      className="w-full h-full flex-1 flex flex-col"
+                      className="w-full h-full flex-1 min-h-0 flex flex-col"
                     >
                       <MahjongBoard
                         tiles={activeBoard.tiles}
@@ -5109,14 +5208,14 @@ export default function App() {
                       animate={{ opacity: 1 }}
                       exit={{ opacity: 0 }}
                       transition={{ duration: 0.48 }}
-                      className="pointer-events-none fixed inset-0 z-30 flex items-center justify-center p-4"
+                      className="pointer-events-none fixed inset-0 z-[80] flex items-center justify-center p-4"
                     >
                       <motion.div
                         initial={{ opacity: 0, scale: 0.86, y: 16 }}
                         animate={{ opacity: 1, scale: 1, y: 0 }}
                         exit={{ opacity: 0, scale: 1.06, y: -12 }}
                         transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
-                        className="relative w-full max-w-xs sm:max-w-sm rounded-2xl bg-[#072216]/92 border border-[#F5C451]/60 px-6 py-5 shadow-[0_18px_50px_rgba(0,0,0,0.65)] text-center backdrop-blur-md overflow-hidden"
+                        className="relative w-full max-w-xs sm:max-w-sm rounded-2xl bg-[#072216]/96 border border-[#F5C451]/60 px-6 py-5 shadow-[0_18px_50px_rgba(0,0,0,0.65)] text-center overflow-hidden"
                       >
                         <motion.div
                           initial={{ scale: 0.6, opacity: 0 }}
@@ -5210,7 +5309,7 @@ export default function App() {
                   animate={{ opacity: 1 }}
                   exit={{ opacity: 0 }}
                   transition={{ duration: 0.35 }}
-                  className="pointer-events-none fixed inset-0 z-30 flex items-center justify-center p-4 bg-black/50 backdrop-blur-[3px] overflow-hidden"
+                  className="pointer-events-none fixed inset-0 z-[80] flex items-center justify-center p-4 bg-black/68 overflow-hidden"
                 >
                   {/* Rotating Golden Sunburst & Ascending Light Motes */}
                   <div
@@ -5452,10 +5551,13 @@ export default function App() {
           isDailyChallenge={Boolean(victoryInfo.isDailyChallenge)}
           winStreakCount={player.stats.winStreakCount ?? 0}
           pendingWinChests={player.stats.pendingWinChests ?? 0}
-          onOpenWinChest={() => setWinChestModal({ open: true, opened: false })}
+          gemsEarned={victoryInfo.gemsEarned}
+          currentGems={player.economy.gems}
+          onOpenWinChest={() => setWinChestModal({ open: true, reward: null })}
           isNewBest={victoryInfo.isNewBest}
           isNewWorldRecord={victoryInfo.isNewWorldRecord}
           reducedMotion={player.preferences.reducedMotion}
+          targetFps={player.preferences.targetFps ?? 60}
           timedTasks={player.timedTasks ?? player.dailyProgress}
           onClaimMission={handleClaimMission}
           onNextLevel={() =>
@@ -5597,6 +5699,7 @@ export default function App() {
           gems={player.economy.gems}
           gemCost={ASSIST_REFILL_GEM_COST[rewardedAssistTarget]}
           onGrantReward={handleGrantAssistAd}
+          onSelectAssistType={(nextType) => setRewardedAssistTarget(nextType)}
           onPurchaseWithGems={(assistType) => {
             const skuId =
               assistType === 'HINT'
@@ -5661,14 +5764,22 @@ export default function App() {
         />
       )}
 
-      {hubModal === 'STORE' && (
+      {(hubModal === 'STORE' || hubModal === 'TILE_PACKS') && (
         <StoreModal
           t={t}
           lang={lang}
           player={player}
-          initialTab={storeInitialTab}
+          initialTab={hubModal === 'TILE_PACKS' ? 'TILE_PACKS' : storeInitialTab}
           inGameplayScreen={phase === 'PLAYING' || phase === 'PAUSED'}
           previewItemId={previewItemId}
+          reducedMotion={player.preferences.reducedMotion}
+          onApplyTilePack={handleApplyTilePack}
+          onUpdateCustomColor={(hex) =>
+            setPlayer((prev) => ({
+              ...prev,
+              preferences: { ...prev.preferences, customTileColor: hex },
+            }))
+          }
           onPreview={(id) => setPreviewItemId(id)}
           onTriggerPreviewEffect={handleTriggerPreviewEffect}
           onPurchase={(id) => {
@@ -5735,6 +5846,16 @@ export default function App() {
               return res.applied ? { ...prev, economy: res.state } : prev;
             });
           }}
+          onRewardedAdAssist={(adNonce, assistType) => {
+            if (!adNonce) return;
+            const txKey = `assist_ad_${adNonce}`;
+            if (playerRef.current.economy.processedTxIds.includes(txKey)) return;
+            soundEngine.playGemDrop();
+            setPlayer((prev) => {
+              const res = grantVerifiedAdAssist(prev.economy, assistType, adNonce, 1);
+              return res.applied ? { ...prev, economy: res.state } : prev;
+            });
+          }}
           onPurchaseDailyAid={(skuId) => {
             const res = purchaseDailyAid(playerRef.current.economy, skuId);
             if (!res.success) {
@@ -5755,7 +5876,7 @@ export default function App() {
               ...prev,
               economy: res.state,
             }));
-            return { success: true, gemsWon: res.gemsWon };
+            return { success: true, gemsWon: res.gemsWon, item: res.item };
           }}
           onVerifiedBillingPurchase={(productId, txId) => {
             setPlayer((prev) => {
@@ -5829,23 +5950,6 @@ export default function App() {
         />
       )}
 
-      {hubModal === 'TILE_PACKS' && (
-        <TilePacksModal
-          t={t}
-          lang={lang}
-          preferences={player.preferences}
-          reducedMotion={player.preferences.reducedMotion}
-          onApplyTilePack={handleApplyTilePack}
-          onUpdateCustomColor={(hex) =>
-            setPlayer((prev) => ({
-              ...prev,
-              preferences: { ...prev.preferences, customTileColor: hex },
-            }))
-          }
-          onClose={() => setHubModal(null)}
-        />
-      )}
-
       {hubModal === 'SANCTUARY' && (
         <SanctuaryAlbumModal
           lang={lang}
@@ -5891,10 +5995,13 @@ export default function App() {
           t={t}
           lang={lang}
           winStreakCount={player.stats.winStreakCount ?? 0}
-          opened={winChestModal.opened}
+          pendingCount={player.stats.pendingWinChests ?? 0}
+          reward={winChestModal.reward}
           reducedMotion={player.preferences.reducedMotion}
           onOpen={handleOpenWinChest}
-          onClose={() => setWinChestModal({ open: false, opened: false })}
+          onEquipCosmetic={handleEquipChestCosmetic}
+          onNextChest={() => setWinChestModal({ open: true, reward: null })}
+          onClose={() => setWinChestModal({ open: false, reward: null })}
         />
       )}
 
@@ -5976,7 +6083,7 @@ export default function App() {
             transition={{ duration: 0.25 }}
             className="fixed top-2.5 inset-x-4 flex justify-center z-[75] pointer-events-none"
           >
-            <div className="inline-flex items-center gap-2.5 px-3.5 py-2 rounded-full bg-[#09271D]/95 backdrop-blur-md border border-[#34D399]/65 shadow-[0_10px_28px_rgba(2,18,11,0.65)] max-w-sm">
+            <div className="inline-flex items-center gap-2.5 px-3.5 py-2 rounded-full bg-[#09271D]/97 border border-[#34D399]/65 shadow-[0_10px_28px_rgba(2,18,11,0.65)] max-w-sm">
               <CheckCircle2 className="w-4 h-4 text-[#34D399] shrink-0" />
               <div className="flex items-center gap-1.5 min-w-0 text-xs">
                 <span className="font-bold text-[#34D399] shrink-0">

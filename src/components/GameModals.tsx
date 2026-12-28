@@ -461,9 +461,12 @@ interface VictoryModalProps {
   winStreakCount?: number;
   pendingWinChests?: number;
   onOpenWinChest?: () => void;
+  gemsEarned?: number;
+  currentGems?: number;
   isNewBest: boolean;
   isNewWorldRecord?: boolean;
   reducedMotion?: boolean;
+  targetFps?: number;
   timedTasks?: MissionProgressBucket;
   onClaimMission?: (mission: MissionDefinition) => void;
   onNextLevel: () => void;
@@ -484,9 +487,12 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
   winStreakCount = 0,
   pendingWinChests = 0,
   onOpenWinChest,
+  gemsEarned = 0,
+  currentGems,
   isNewBest,
   isNewWorldRecord = false,
   reducedMotion = false,
+  targetFps = 60,
   timedTasks,
   onClaimMission,
   onNextLevel,
@@ -495,6 +501,7 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
   onReturnTitle,
 }) => {
   const [animTotal, setAnimTotal] = useState(reducedMotion ? score : 0);
+  const [gemCounterPulse, setGemCounterPulse] = useState(false);
   const earnedStars = starEvaluation.stars;
   const activeTasks = timedTasks ? getRotatingTimedMissions(Date.now(), 4) : [];
 
@@ -503,6 +510,11 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
       setAnimTotal(score);
       return;
     }
+
+    const gemArrivalTimer = window.setTimeout(() => {
+      setGemCounterPulse(true);
+      soundEngine.playGemDrop();
+    }, 1180);
 
     const starTimers: number[] = [];
     const starDelays: Array<[1 | 2 | 3, number]> = [
@@ -521,24 +533,30 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
     }
 
     let rafId = 0;
+    const minFrameMs = 1000 / Math.max(30, Math.min(120, targetFps));
+    let lastTickTs = 0;
     const startDelayTimer = window.setTimeout(() => {
       const duration = 900;
       const startTs = performance.now();
       const tick = (now: number) => {
         const p = Math.min(1, (now - startTs) / duration);
-        const ease = 1 - Math.pow(1 - p, 3);
-        setAnimTotal(Math.round(score * ease));
+        if (p >= 1 || now - lastTickTs >= minFrameMs) {
+          lastTickTs = now;
+          const ease = 1 - Math.pow(1 - p, 3);
+          setAnimTotal(Math.round(score * ease));
+        }
         if (p < 1) rafId = requestAnimationFrame(tick);
       };
       rafId = requestAnimationFrame(tick);
     }, 1520);
 
     return () => {
+      window.clearTimeout(gemArrivalTimer);
       for (const id of starTimers) window.clearTimeout(id);
       window.clearTimeout(startDelayTimer);
       cancelAnimationFrame(rafId);
     };
-  }, [earnedStars, reducedMotion, score]);
+  }, [earnedStars, reducedMotion, score, targetFps]);
 
   const starHeading = isDailyChallenge
     ? t.dailyChallengeVictoryTitle
@@ -560,7 +578,7 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
   const bottomMenuDelay = reducedMotion ? 0 : 1.55;
 
   return (
-    <div className="fixed inset-0 z-40 bg-black/84 backdrop-blur-sm flex flex-col items-center justify-between p-4 sm:p-6 overflow-y-auto overflow-x-hidden">
+    <div className="fixed inset-0 z-40 bg-black/88 flex flex-col items-center justify-between p-4 sm:p-6 overflow-y-auto overflow-x-hidden">
       {/* Celestial Aura & Ascending Golden Motes */}
       {!reducedMotion && (
         <div className="pointer-events-none fixed inset-0 overflow-hidden">
@@ -596,6 +614,72 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
                   } as React.CSSProperties
                 }
               />
+            );
+          })}
+        </div>
+      )}
+
+      {/* Top-End Victory Gem Counter receiving flying gems & stars */}
+      {typeof currentGems === 'number' && (
+        <motion.div
+          animate={
+            gemCounterPulse && !reducedMotion
+              ? { scale: [1, 1.24, 0.96, 1.06, 1] }
+              : { scale: 1 }
+          }
+          transition={{ duration: 0.48, ease: [0.22, 1, 0.36, 1] }}
+          className="fixed top-4 end-4 z-30 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#072016]/95 border border-[#F5C451]/65 text-xs sm:text-sm font-mono-tabular font-extrabold text-[#FDE047] shadow-[0_0_24px_rgba(245,196,81,0.35)]"
+        >
+          <Gem className="w-4 h-4 text-[#FDE047]" />
+          <span>{formatLocalizedNumber(currentGems, lang)}</span>
+          {gemsEarned > 0 && (
+            <span className="text-[11px] font-bold text-[#6EE7B7] ms-1">
+              +{formatLocalizedNumber(gemsEarned, lang)}
+            </span>
+          )}
+        </motion.div>
+      )}
+
+      {/* Flying Victory Gems & Stars arcing toward the Gem Counter */}
+      {!reducedMotion && typeof currentGems === 'number' && (
+        <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-20 overflow-hidden">
+          {Array.from({ length: 8 }, (_, idx) => {
+            const isStar = idx % 2 === 1;
+            const spreadX = (idx - 3.5) * 34;
+            const targetX = lang === 'ar' || lang === 'ku' ? '-42vw' : '42vw';
+            return (
+              <motion.div
+                key={`vfly-${idx}`}
+                initial={{
+                  left: '50%',
+                  top: '38%',
+                  x: spreadX,
+                  y: 0,
+                  scale: 0.4,
+                  opacity: 0,
+                }}
+                animate={{
+                  left: '50%',
+                  top: '38%',
+                  x: [spreadX, spreadX * 0.65, targetX],
+                  y: [0, -68 - (idx % 3) * 18, '-34vh'],
+                  scale: [0.4, 1.25, 0.55],
+                  opacity: [0, 1, 1, 0],
+                  rotate: [0, isStar ? 180 : 90, isStar ? 360 : 180],
+                }}
+                transition={{
+                  duration: 0.85,
+                  delay: 0.42 + idx * 0.08,
+                  ease: [0.22, 1, 0.36, 1],
+                }}
+                className="fixed -translate-x-1/2 -translate-y-1/2"
+              >
+                {isStar ? (
+                  <Star className="w-5 h-5 text-[#FDE047] fill-[#FDE047] drop-shadow-[0_0_8px_rgba(253,224,71,0.9)]" />
+                ) : (
+                  <Gem className="w-5 h-5 text-[#6EE7B7] drop-shadow-[0_0_10px_rgba(52,211,153,0.95)]" />
+                )}
+              </motion.div>
             );
           })}
         </div>
@@ -1411,7 +1495,7 @@ export const RewardedAssistModal: React.FC<RewardedAssistModalProps> = ({
               className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-[#D4AF37] hover:bg-[#E1BE4C] text-[#141310] font-semibold text-sm transition-colors"
             >
               <Tv className="w-4 h-4" />
-              <span>{t.watchAdProgress} (+2 {assistLabel})</span>
+              <span>{t.watchAdProgress} (+1 {assistLabel})</span>
             </button>
 
             {/* Option 2: Direct Refill Using Gems */}
@@ -1462,96 +1546,3 @@ export const RewardedAssistModal: React.FC<RewardedAssistModalProps> = ({
   );
 };
 
-interface WinStreakChestModalProps {
-  t: Translations;
-  lang: Language;
-  winStreakCount: number;
-  opened: boolean;
-  gemsAwarded?: number;
-  reducedMotion?: boolean;
-  onOpen: () => void;
-  onClose: () => void;
-}
-
-export const WinStreakChestModal: React.FC<WinStreakChestModalProps> = ({
-  t,
-  lang,
-  winStreakCount,
-  opened,
-  gemsAwarded = 80,
-  reducedMotion = false,
-  onOpen,
-  onClose,
-}) => {
-  return (
-    <div className="fixed inset-0 z-50 bg-black/82 flex items-center justify-center p-4">
-      <motion.div
-        initial={reducedMotion ? false : { opacity: 0, scale: 0.9, y: 16 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        transition={{ duration: reducedMotion ? 0 : 0.3, ease: [0.22, 1, 0.36, 1] }}
-        className="relative w-full max-w-sm rounded-2xl bg-gradient-to-b from-[#173624] via-[#0E261A] to-[#081911] border border-[#F5C451]/65 p-6 text-center space-y-5 shadow-[0_24px_64px_rgba(0,0,0,0.78)]"
-      >
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label={t.skip}
-          className="absolute top-3.5 end-3.5 w-8 h-8 rounded-lg hover:bg-white/10 inline-flex items-center justify-center text-[#B4DEC7] hover:text-[#FDFBF4]"
-        >
-          <X className="w-4 h-4" />
-        </button>
-
-        <div className="relative mx-auto w-20 h-20 rounded-2xl bg-gradient-to-br from-[#FDE047]/30 to-[#D97706]/30 border border-[#F5C451]/75 flex items-center justify-center shadow-[0_0_38px_rgba(245,196,81,0.38)]">
-          {opened ? (
-            <Sparkles className="w-10 h-10 text-[#FDE047]" />
-          ) : (
-            <Gift className="w-10 h-10 text-[#FDE047]" />
-          )}
-        </div>
-
-        <div className="space-y-1.5">
-          <div className="inline-flex items-center gap-1.5 text-xs font-mono-tabular font-semibold text-[#FDE68A]">
-            <Flame className="w-3.5 h-3.5 text-[#F97316]" />
-            <span>
-              {t.winStreakLabel}: {formatLocalizedNumber(winStreakCount, lang)}
-            </span>
-          </div>
-          <h2 className="font-display text-2xl font-semibold text-[#FDFBF4]">
-            {opened ? t.winStreakChestOpenedTitle : t.winStreakChestModalTitle}
-          </h2>
-          <p className="text-xs sm:text-sm text-[#D1E8DC] leading-relaxed">
-            {t.winStreakChestModalSubtitle}
-          </p>
-        </div>
-
-        {opened ? (
-          <div className="space-y-4">
-            <div className="rounded-xl bg-[#072016]/90 border border-[#F5C451]/45 p-4 flex flex-wrap items-center justify-center gap-3 text-xs sm:text-sm font-mono-tabular font-semibold">
-              <span className="inline-flex items-center gap-1 text-[#FDE047]">
-                <Gem className="w-4 h-4" />+{formatLocalizedNumber(gemsAwarded, lang)} {t.gems}
-              </span>
-              <span className="text-[#6EE7B7]">+1 {t.shuffle}</span>
-              <span className="text-[#7DD3FC]">+1 {t.hint}</span>
-              <span className="text-[#FDE68A]">+1 {t.undo}</span>
-            </div>
-            <button
-              type="button"
-              onClick={onClose}
-              className="w-full py-3 rounded-xl bg-gradient-to-b from-[#FCE084] via-[#F5C451] to-[#D99D26] text-[#09291B] font-bold text-sm shadow-lg"
-            >
-              {t.dailyGiftContinue}
-            </button>
-          </div>
-        ) : (
-          <button
-            type="button"
-            onClick={onOpen}
-            className="w-full inline-flex items-center justify-center gap-2 py-3 rounded-xl bg-gradient-to-b from-[#FCE084] via-[#F5C451] to-[#D99D26] text-[#09291B] font-bold text-sm shadow-[0_10px_28px_rgba(2,18,11,0.5)]"
-          >
-            <Gift className="w-4 h-4" />
-            <span>{t.winStreakChestOpenBtn}</span>
-          </button>
-        )}
-      </motion.div>
-    </div>
-  );
-};

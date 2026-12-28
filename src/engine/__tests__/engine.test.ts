@@ -443,7 +443,7 @@ describe('Scoring, Accelerated Combos, Double Score & Special Tile Probabilities
 
     expect(jackpot / total).toBeCloseTo(0.0005, 4);
     expect(treasure / total).toBeCloseTo(0.004, 4);
-    expect(assist / total).toBeCloseTo(0.015, 4);
+    expect(assist / total).toBeCloseTo(0.006, 4);
     expect(bonus / total).toBeCloseTo(0.03, 4);
   });
 });
@@ -606,6 +606,35 @@ describe('Audio Diversity, Daily Rotating Missions & Virtual Economy Integrity',
       nowMs: 1_700_000_003_000,
     });
     expect(jp2.applied).toBe(false);
+
+    // Already-spawned on-board ASSIST_REWARD tiles must always grant +1 once, even above daily spawn cap
+    const ar1 = claimSpecialTileReward(jp2.state, {
+      pairSeedKey: 'sp_300_0_ASSIST_REWARD',
+      kind: 'ASSIST_REWARD',
+      assistType: 'HINT',
+      nowMs: 1_700_000_003_100,
+      honorSpawnedTile: true,
+    });
+    const ar2 = claimSpecialTileReward(ar1.state, {
+      pairSeedKey: 'sp_300_1_ASSIST_REWARD',
+      kind: 'ASSIST_REWARD',
+      assistType: 'HINT',
+      nowMs: 1_700_000_003_200,
+      honorSpawnedTile: true,
+    });
+    const arReplay = claimSpecialTileReward(ar2.state, {
+      pairSeedKey: 'sp_300_1_ASSIST_REWARD',
+      kind: 'ASSIST_REWARD',
+      assistType: 'HINT',
+      nowMs: 1_700_000_003_300,
+      honorSpawnedTile: true,
+    });
+    expect(ar1.applied).toBe(true);
+    expect(ar2.applied).toBe(true);
+    expect(arReplay.applied).toBe(false);
+    expect(ar2.state.assistance.hintsRemaining).toBe(
+      jp2.state.assistance.hintsRemaining + 2
+    );
 
     // Insufficient funds rejected (no negative balance; 42 Gems < 100 Gems)
     const pInsufficient = purchaseCosmetic(jp2.state, 'tile_obsidian_gold');
@@ -1346,10 +1375,10 @@ describe('24-Hour Random Daily Gifts, Streak Milestones & Nature Audio Defaults'
     expect(isDailyGiftAvailable(econ, t0)).toBe(true);
     expect(getNextDailyGiftRemainingMs(econ, t0)).toBe(0);
 
-    const claim1 = claimDailyGift(econ, t0, () => 0.18); // +25 Emerald Gems
+    const claim1 = claimDailyGift(econ, t0, () => 0.18); // +18 Emerald Gems
     expect(claim1.applied).toBe(true);
-    expect(claim1.reward?.id).toBe('gift_gems_25');
-    expect(claim1.state.gems).toBe(econ.gems + 25);
+    expect(claim1.reward?.id).toBe('gift_gems_18');
+    expect(claim1.state.gems).toBe(econ.gems + 18);
     expect(isDailyGiftAvailable(claim1.state, t0 + 1000)).toBe(false);
     expect(getNextDailyGiftRemainingMs(claim1.state, t0 + 1000)).toBe(
       DAILY_GIFT_COOLDOWN_MS - 1000
@@ -1363,11 +1392,11 @@ describe('24-Hour Random Daily Gifts, Streak Milestones & Nature Audio Defaults'
     // After 24h passes, a new gift can be claimed cleanly
     const tNext = t0 + DAILY_GIFT_COOLDOWN_MS + 5000;
     expect(isDailyGiftAvailable(claim1.state, tNext)).toBe(true);
-    const claim2 = claimDailyGift(claim1.state, tNext, () => 0.99); // +3 Free Hints
+    const claim2 = claimDailyGift(claim1.state, tNext, () => 0.99); // +1 Free Hint
     expect(claim2.applied).toBe(true);
-    expect(claim2.reward?.id).toBe('gift_hints_3');
+    expect(claim2.reward?.id).toBe('gift_hints_1');
     expect(claim2.state.assistance.hintsRemaining).toBe(
-      claim1.state.assistance.hintsRemaining + 3
+      claim1.state.assistance.hintsRemaining + 1
     );
   });
 
@@ -1491,16 +1520,16 @@ describe('Upside-Down Tiles, Separate Wallpapers & Expanded Shop ($0.99–$9.99)
     let econ = createInitialEconomyState(1_700_000_000_000); // 25 Gems
     const initialHints = econ.assistance.hintsRemaining;
 
-    // Purchase +2 Hints for 15 Gems -> succeeds, leaves 10 Gems
+    // Purchase +2 Hints for 20 Gems -> succeeds, leaves 5 Gems
     const aidOk = purchaseDailyAid(econ, 'aid_hints_2', 1_700_000_001_000);
     expect(aidOk.success).toBe(true);
-    expect(aidOk.state.gems).toBe(10);
+    expect(aidOk.state.gems).toBe(5);
     expect(aidOk.state.assistance.hintsRemaining).toBe(initialHints + 2);
 
     // Insufficient Gems rejected safely
     const aidFail = purchaseDailyAid(aidOk.state, 'aid_shuffles_2', 1_700_000_002_000);
     expect(aidFail.success).toBe(false);
-    expect(aidFail.state.gems).toBe(10);
+    expect(aidFail.state.gems).toBe(5);
 
     // Gift box purchase with deterministic mystery roll
     const funded = creditGems(aidFail.state, {
@@ -1513,7 +1542,7 @@ describe('Upside-Down Tiles, Separate Wallpapers & Expanded Shop ($0.99–$9.99)
     const giftRes = purchaseGemGiftBox(funded, 'gift_surprise_chest', 1_700_000_003_000, () => 0.99);
     expect(giftRes.success).toBe(true);
     expect(giftRes.gemsWon).toBe(75);
-    expect(giftRes.state.gems).toBe(100 - 50 + 75);
+    expect(giftRes.state.gems).toBe(95 - 50 + 75);
 
     // Verify USD price ceiling strictly within [$0.99, $9.99]
     expect(REAL_MONEY_GEM_PACKS.length).toBe(4);

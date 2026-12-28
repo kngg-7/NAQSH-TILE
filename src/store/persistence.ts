@@ -82,6 +82,19 @@ export const VALID_HAPTIC_PROFILE_IDS: HapticProfileId[] = [
   'deep_impact',
 ];
 
+export type GraphicsQuality = 'LOW' | 'MEDIUM' | 'HIGH' | 'ULTRA';
+
+export const VALID_GRAPHICS_QUALITIES: GraphicsQuality[] = [
+  'LOW',
+  'MEDIUM',
+  'HIGH',
+  'ULTRA',
+];
+
+export type TargetFps = 30 | 45 | 60 | 90 | 120;
+
+export const VALID_TARGET_FPS: TargetFps[] = [30, 45, 60, 90, 120];
+
 export const VALID_TOUCH_SFX_PACK_IDS: TouchSfxPackId[] = [
   'wood',
   'stone',
@@ -211,6 +224,8 @@ export interface UserPreferences {
   hapticsEnabled: boolean;
   hapticProfile?: HapticProfileId;
   reducedMotion: boolean;
+  graphicsQuality?: GraphicsQuality;
+  targetFps?: TargetFps;
   highlightFreeTiles: boolean;
   highFocusMode?: boolean;
   largeHighContrastTiles?: boolean;
@@ -355,6 +370,8 @@ export function createInitialPlayerState(nowMs = Date.now()): PlayerState {
       hapticsEnabled: true,
       hapticProfile: 'balanced',
       reducedMotion: false,
+      graphicsQuality: 'HIGH',
+      targetFps: 60,
       highlightFreeTiles: false,
       highFocusMode: false,
       largeHighContrastTiles: false,
@@ -943,11 +960,24 @@ export function loadPlayerState(): PlayerState {
       ? (merged.preferences.hapticProfile ?? 'balanced')
       : 'balanced';
 
+    const safeGraphicsQuality: GraphicsQuality = VALID_GRAPHICS_QUALITIES.includes(
+      merged.preferences.graphicsQuality ?? 'HIGH'
+    )
+      ? (merged.preferences.graphicsQuality ?? 'HIGH')
+      : 'HIGH';
+    const safeTargetFps: TargetFps = VALID_TARGET_FPS.includes(
+      (merged.preferences.targetFps ?? 60) as TargetFps
+    )
+      ? ((merged.preferences.targetFps ?? 60) as TargetFps)
+      : 60;
+
     const migratedPreferences: UserPreferences = {
       ...merged.preferences,
       touchSfxPack: safeTouchPack,
       crushSfxPack: safeCrushPack,
       hapticProfile: safeHapticProfile,
+      graphicsQuality: safeGraphicsQuality,
+      targetFps: safeTargetFps,
       musicTrackId: isUntouchedLegacyDefaults
         ? 'forest_stream'
         : merged.preferences.musicTrackId,

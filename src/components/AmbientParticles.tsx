@@ -1,9 +1,13 @@
 import React, { useMemo } from 'react';
 
+import type { GraphicsQuality } from '../store/persistence.ts';
+
 interface AmbientParticlesProps {
   variant?: 'emerald' | 'neon';
   reducedMotion?: boolean;
   density?: 'home' | 'board';
+  graphicsQuality?: GraphicsQuality;
+  targetFps?: number;
 }
 
 interface ParticleSpec {
@@ -42,9 +46,24 @@ const AmbientParticlesImpl: React.FC<AmbientParticlesProps> = ({
   variant = 'emerald',
   reducedMotion = false,
   density = 'home',
+  graphicsQuality = 'HIGH',
+  targetFps = 60,
 }) => {
   const particles = useMemo<ParticleSpec[]>(() => {
-    const count = density === 'home' ? 10 : 6;
+    if (graphicsQuality === 'LOW') return [];
+    const countByQuality =
+      graphicsQuality === 'MEDIUM'
+        ? density === 'home'
+          ? 4
+          : 3
+        : graphicsQuality === 'ULTRA'
+          ? density === 'home'
+            ? 16
+            : 10
+          : density === 'home'
+            ? 10
+            : 6;
+    const count = countByQuality;
     const list: ParticleSpec[] = [];
     for (let i = 0; i < count; i++) {
       // Deterministic pseudo-random spread so re-renders stay silky smooth
@@ -82,9 +101,18 @@ const AmbientParticlesImpl: React.FC<AmbientParticlesProps> = ({
       });
     }
     return list;
-  }, [variant, density]);
+  }, [variant, density, graphicsQuality]);
 
-  if (reducedMotion) return null;
+  if (reducedMotion || graphicsQuality === 'LOW' || particles.length === 0) {
+    return null;
+  }
+
+  const timingFn =
+    targetFps <= 30
+      ? 'steps(18, end)'
+      : targetFps <= 45
+        ? 'steps(28, end)'
+        : 'ease-in-out';
 
   return (
     <div
@@ -112,6 +140,7 @@ const AmbientParticlesImpl: React.FC<AmbientParticlesProps> = ({
               '--p-op': String(p.maxOpacity),
               animationDuration: `${p.durationSec}s`,
               animationDelay: `${p.delaySec}s`,
+              animationTimingFunction: timingFn,
             } as React.CSSProperties
           }
         />

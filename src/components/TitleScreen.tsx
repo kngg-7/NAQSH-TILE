@@ -47,6 +47,7 @@ import { admobService } from '../store/admob.ts';
 import {
   getMissionMetricValue,
   getNextUtcMidnightMs,
+  GraphicsQuality,
   MissionProgressBucket,
 } from '../store/persistence.ts';
 import { AmbientParticles } from './AmbientParticles.tsx';
@@ -97,6 +98,8 @@ interface TitleScreenProps {
   dailyReadyCount?: number;
   weeklyReadyCount?: number;
   reducedMotion: boolean;
+  graphicsQuality?: GraphicsQuality;
+  targetFps?: number;
   cloudUser: FirebaseUser | null;
   cloudSyncing: boolean;
   globalLeaderboardTop3: GlobalLeaderboardEntry[];
@@ -104,7 +107,7 @@ interface TitleScreenProps {
   onStartOrContinue: () => void;
   onOpenLevels: () => void;
   onOpenLeaderboard: (tab?: 'GLOBAL' | 'STAGE', stageNumber?: number) => void;
-  onOpenStore: () => void;
+  onOpenStore?: () => void;
   onOpenStreak: () => void;
   onRepairLostStreak?: () => void;
   onDismissLostStreakBanner?: () => void;
@@ -128,6 +131,7 @@ interface TitleScreenProps {
   onRestoreStreakByAd?: (adNonce: string) => void;
   onRestoreWinStreakByAd?: (adNonce: string) => void;
   isNeonTheme?: boolean;
+  hideWallpaper?: boolean;
 }
 
 export const TitleScreen: React.FC<TitleScreenProps> = ({
@@ -147,11 +151,13 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   dailyReadyCount,
   weeklyReadyCount = 0,
   reducedMotion,
+  graphicsQuality = 'HIGH',
+  targetFps = 60,
   cloudUser,
   cloudSyncing,
   onStartOrContinue,
   onOpenLeaderboard,
-  onOpenStore,
+  onOpenStore: _onOpenStore,
   onOpenStreak,
   onRepairLostStreak,
   onDismissLostStreakBanner,
@@ -174,6 +180,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   onRestoreStreakByAd,
   onRestoreWinStreakByAd,
   isNeonTheme = false,
+  hideWallpaper = false,
 }) => {
   const [imgFailed, setImgFailed] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -303,18 +310,6 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       iconClass: 'text-[#FDE047] drop-shadow-[0_0_7px_rgba(253,224,71,0.5)]',
     },
     {
-      id: 'store',
-      icon: Palette,
-      label: t.store,
-      caption: t.captionStore,
-      onClick: onOpenStore,
-      badge: undefined as string | undefined,
-      isCloudActive: false,
-      shellClass:
-        'from-[#5B216E]/92 via-[#3B154A]/92 to-[#230C2D]/95 border-[#E879F9]/55 group-hover:border-[#F5D0FE]/85 shadow-[0_8px_20px_rgba(2,14,9,0.52),0_0_15px_rgba(232,121,249,0.2),inset_0_1.5px_0_rgba(255,255,255,0.28)]',
-      iconClass: 'text-[#F0ABFC] drop-shadow-[0_0_6px_rgba(232,121,249,0.45)]',
-    },
-    {
       id: 'onboarding',
       icon: BookOpen,
       label: t.howToPlay,
@@ -332,15 +327,16 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 
   return (
     <div
-      className="relative w-screen h-screen overflow-y-auto overflow-x-hidden text-[#FDFBF4] flex flex-col justify-between select-none"
+      className="relative w-full h-full overflow-y-auto overflow-x-hidden text-[#FDFBF4] flex flex-col justify-between select-none"
       style={{
-        background:
-          homeWallpaper.boardGradient ||
-          'radial-gradient(circle at 50% 38%, #12563B 0%, #093524 46%, #051D13 100%)',
+        background: hideWallpaper
+          ? 'transparent'
+          : homeWallpaper.boardGradient ||
+            'radial-gradient(circle at 50% 38%, #12563B 0%, #093524 46%, #051D13 100%)',
       }}
     >
       {/* Selected Home Screen Wallpaper */}
-      {!imgFailed && (
+      {!hideWallpaper && !imgFailed && (
         <div
           aria-hidden="true"
           className="fixed inset-0 overflow-hidden pointer-events-none"
@@ -348,7 +344,8 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           <img
             src={homeWallpaper.boardImage || EMERALD_BACKDROP_IMAGE}
             alt={lang === 'ar' ? homeWallpaper.nameAr : homeWallpaper.nameEn}
-            decoding="async"
+            decoding="sync"
+            loading="eager"
             referrerPolicy="no-referrer"
             onError={() => setImgFailed(true)}
             className={`w-full h-full object-cover opacity-80 ${
@@ -381,6 +378,8 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         variant={isNeonTheme ? 'neon' : 'emerald'}
         reducedMotion={reducedMotion}
         density="home"
+        graphicsQuality={graphicsQuality}
+        targetFps={targetFps}
       />
 
       {/* Physical Top-Left Vertical Icon Column (Settings first, Profile below it, enlarged icons with captions) */}
@@ -501,7 +500,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       </div>
 
       {/* Symmetrically Centered Main Interface Stack */}
-      <div className="relative z-10 w-[calc(100%-136px)] sm:w-[calc(100%-168px)] md:w-full max-w-[420px] mx-auto min-h-screen flex flex-col items-center justify-center py-24 gap-4">
+      <div className="relative z-10 w-[calc(100%-136px)] sm:w-[calc(100%-168px)] md:w-full max-w-[420px] mx-auto min-h-full flex flex-col items-center justify-center py-24 gap-4">
         {/* Hero Tiles + Brand Name + Tagline */}
         <div className="flex flex-col items-center text-center space-y-2.5 pt-1">
           <div className="relative flex items-center justify-center h-24" aria-hidden="true">
@@ -775,9 +774,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 whileTap={tapSpring}
                 transition={buttonTransition}
                 onClick={() => triggerHomeButton(() => onOpenTilePacks?.())}
-                title={t.tilePacksTitle}
-                aria-label={t.tilePacksTitle}
-                className="group rounded-2xl px-3.5 py-2.5 bg-gradient-to-b from-[#5B216E]/80 to-[#290F33]/88 hover:brightness-110 border border-[#E879F9]/55 text-[#FAE8FF] shadow-[0_6px_16px_rgba(2,14,9,0.42),inset_0_1px_0_rgba(255,255,255,0.22)] flex flex-col items-center justify-center gap-0.5"
+                title={`${t.tilePacksTitle} · ${t.store}`}
+                aria-label={`${t.tilePacksTitle} · ${t.store}`}
+                className="group rounded-2xl px-3 py-2.5 bg-gradient-to-b from-[#5B216E]/80 to-[#290F33]/88 hover:brightness-110 border border-[#E879F9]/55 text-[#FAE8FF] shadow-[0_6px_16px_rgba(2,14,9,0.42),inset_0_1px_0_rgba(255,255,255,0.22)] flex flex-col items-center justify-center gap-0.5"
               >
                 <Palette className="w-4 h-4 text-[#F0ABFC] group-hover:scale-110 transition-transform" />
                 <span className="text-[11px] font-semibold whitespace-nowrap">
@@ -906,7 +905,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           role="alertdialog"
           aria-modal="true"
           aria-labelledby="streak-reset-dialog-title"
-          className="fixed inset-0 z-[80] bg-black/70 backdrop-blur-[3px] flex items-center justify-center p-4"
+          className="fixed inset-0 z-[80] bg-black/80 flex items-center justify-center p-4"
         >
           <motion.div
             initial={reducedMotion ? false : { opacity: 0, scale: 0.92, y: 12 }}

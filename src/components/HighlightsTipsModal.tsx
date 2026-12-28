@@ -362,7 +362,7 @@ export const HighlightsTipsModal: React.FC<HighlightsTipsModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[55] flex items-center justify-center bg-black/58 backdrop-blur-[2px] p-4"
+      className="fixed inset-0 z-[55] flex items-center justify-center bg-black/74 p-4"
       onClick={handleClose}
     >
       <motion.div

@@ -54,7 +54,7 @@ export const BackButton: React.FC<BackButtonProps> = ({
       }}
       aria-label={label}
       title={label}
-      className={`group relative inline-flex items-center justify-center shrink-0 border bg-gradient-to-b backdrop-blur-md font-semibold transition-all duration-200 hover:scale-[1.05] hover:-translate-y-0.5 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5C451] ${toneClasses} ${sizeClasses} ${className}`}
+      className={`group relative inline-flex items-center justify-center shrink-0 border bg-gradient-to-b font-semibold transition-all duration-200 hover:scale-[1.05] hover:-translate-y-0.5 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5C451] ${toneClasses} ${sizeClasses} ${className}`}
     >
       <Icon className={`${size === 'sm' ? 'w-4 h-4' : 'w-5 h-5'} stroke-[2.4] transition-transform duration-200 ${rtl ? 'group-hover:translate-x-0.5' : 'group-hover:-translate-x-0.5'}`} />
       {showLabel && <span className="whitespace-nowrap">{label}</span>}

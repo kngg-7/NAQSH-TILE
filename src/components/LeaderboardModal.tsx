@@ -65,6 +65,52 @@ function podiumRowClasses(tier: RankMedalTier, isCurrentUser?: boolean): string 
   }
 }
 
+function getPrestigeTitle(rankIndex0: number, lang: Language): {
+  label: string;
+  frameClass: string;
+  pillClass: string;
+} | null {
+  const isAr = lang === 'ar' || lang === 'ku';
+  if (rankIndex0 === 0) {
+    return {
+      label: isAr ? 'سيد المرمر' : lang === 'tr' ? 'Mermer Lideri' : lang === 'de' ? 'Marmor-Meister' : 'MarMar Sovereign',
+      frameClass:
+        'ring-2 ring-[#FDE047] bg-gradient-to-br from-[#FDE047]/30 via-[#92400E]/45 to-[#1C1404] text-[#FEF08A] shadow-[0_0_12px_rgba(253,224,71,0.38)]',
+      pillClass: 'bg-[#F5C451]/18 border-[#FDE047]/55 text-[#FDE047]',
+    };
+  }
+  if (rankIndex0 === 1) {
+    return {
+      label: isAr ? 'بطل الفضة' : lang === 'tr' ? 'Gümüş Usta' : lang === 'de' ? 'Silber-Ass' : 'Silver Master',
+      frameClass:
+        'ring-2 ring-[#CBD5E1] bg-gradient-to-br from-[#E2E8F0]/28 via-[#475569]/40 to-[#0F172A] text-[#F1F5F9]',
+      pillClass: 'bg-[#CBD5E1]/15 border-[#CBD5E1]/45 text-[#E2E8F0]',
+    };
+  }
+  if (rankIndex0 === 2) {
+    return {
+      label: isAr ? 'حِرفي البرونز' : lang === 'tr' ? 'Bronz Usta' : lang === 'de' ? 'Bronze-Handwerker' : 'Bronze Artisan',
+      frameClass:
+        'ring-2 ring-[#F59E0B] bg-gradient-to-br from-[#FDBA74]/26 via-[#9A3412]/42 to-[#1C0D06] text-[#FFEDD5]',
+      pillClass: 'bg-[#D97706]/18 border-[#FDBA74]/45 text-[#FDBA74]',
+    };
+  }
+  if (rankIndex0 < 10) {
+    return {
+      label: isAr ? 'نخبة الزمرد' : lang === 'tr' ? 'Zümrüt Elit' : lang === 'de' ? 'Smaragd-Elite' : 'Emerald Elite',
+      frameClass:
+        'ring-1 ring-[#34D399]/75 bg-gradient-to-br from-[#10B981]/25 via-[#064E3B]/45 to-[#041C14] text-[#A7F3D0]',
+      pillClass: 'bg-[#10B981]/14 border-[#34D399]/40 text-[#6EE7B7]',
+    };
+  }
+  return null;
+}
+
+function getInitialGlyph(name: string): string {
+  const trimmed = name.trim();
+  return trimmed ? trimmed.charAt(0).toUpperCase() : '★';
+}
+
 function PodiumBadge({
   rankIndex0,
   lang,
@@ -77,42 +123,36 @@ function PodiumBadge({
   const tier = getRankMedalTier(rankIndex0);
   if (tier === 'GOLD') {
     return (
-      <div className="flex items-center gap-2 shrink-0">
-        <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#FEF08A] via-[#F5C451] to-[#CA8A04] text-[#1A1204] shadow-md flex items-center justify-center font-mono-tabular font-bold">
-          <Crown className="w-4 h-4 fill-current" />
-        </span>
-        <span className="text-[11px] font-bold text-[#FDE047] whitespace-nowrap">
-          {t.rankGoldBadge}
-        </span>
-      </div>
+      <span
+        title={t.rankGoldBadge}
+        className="w-8 h-8 rounded-xl bg-gradient-to-br from-[#FEF08A] via-[#F5C451] to-[#CA8A04] text-[#1A1204] shadow-md flex items-center justify-center font-mono-tabular font-bold shrink-0"
+      >
+        <Crown className="w-4 h-4 fill-current" />
+      </span>
     );
   }
   if (tier === 'SILVER') {
     return (
-      <div className="flex items-center gap-2 shrink-0">
-        <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#F8FAFC] via-[#CBD5E1] to-[#64748B] text-[#0F172A] shadow-md flex items-center justify-center font-mono-tabular font-bold">
-          <Medal className="w-4 h-4" />
-        </span>
-        <span className="text-[11px] font-bold text-[#E2E8F0] whitespace-nowrap">
-          {t.rankSilverBadge}
-        </span>
-      </div>
+      <span
+        title={t.rankSilverBadge}
+        className="w-8 h-8 rounded-xl bg-gradient-to-br from-[#F8FAFC] via-[#CBD5E1] to-[#64748B] text-[#0F172A] shadow-md flex items-center justify-center font-mono-tabular font-bold shrink-0"
+      >
+        <Medal className="w-4 h-4" />
+      </span>
     );
   }
   if (tier === 'BRONZE') {
     return (
-      <div className="flex items-center gap-2 shrink-0">
-        <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#FDBA74] via-[#CD7F32] to-[#9A3412] text-[#1A0D05] shadow-md flex items-center justify-center font-mono-tabular font-bold">
-          <Award className="w-4 h-4" />
-        </span>
-        <span className="text-[11px] font-bold text-[#FDBA74] whitespace-nowrap">
-          {t.rankBronzeBadge}
-        </span>
-      </div>
+      <span
+        title={t.rankBronzeBadge}
+        className="w-8 h-8 rounded-xl bg-gradient-to-br from-[#FDBA74] via-[#CD7F32] to-[#9A3412] text-[#1A0D05] shadow-md flex items-center justify-center font-mono-tabular font-bold shrink-0"
+      >
+        <Award className="w-4 h-4" />
+      </span>
     );
   }
   return (
-    <span className="w-9 h-9 rounded-xl bg-white/6 border border-white/10 text-[#A8A092] flex items-center justify-center font-mono-tabular text-xs font-semibold shrink-0">
+    <span className="w-8 h-8 rounded-xl bg-white/6 border border-white/10 text-[#A8A092] flex items-center justify-center font-mono-tabular text-[11px] font-semibold shrink-0">
       #{formatLocalizedNumber(rankIndex0 + 1, lang)}
     </span>
   );
@@ -178,7 +218,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[2px] flex items-center justify-center p-4 sm:p-6"
+      className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4 sm:p-6"
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -351,6 +391,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
             ) : (
               mergedGlobal.map((entry, idx) => {
                 const tier = getRankMedalTier(idx);
+                const prestige = getPrestigeTitle(idx, lang);
                 return (
                   <div
                     key={`${entry.ownerId}-${idx}`}
@@ -359,11 +400,29 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                       entry.isCurrentUser
                     )}`}
                   >
-                    <div className="flex items-center gap-3 min-w-0 flex-1">
+                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
                       <PodiumBadge rankIndex0={idx} lang={lang} t={t} />
+                      <div
+                        className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${
+                          prestige
+                            ? prestige.frameClass
+                            : 'bg-white/8 ring-1 ring-white/15 text-[#D1E8DC]'
+                        }`}
+                      >
+                        {getInitialGlyph(entry.displayName)}
+                      </div>
                       <div className="min-w-0">
-                        <div className="text-sm font-semibold text-[#FDFBF4] truncate">
-                          {entry.displayName}
+                        <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+                          <span className="text-sm font-semibold text-[#FDFBF4] truncate">
+                            {entry.displayName}
+                          </span>
+                          {prestige && (
+                            <span
+                              className={`px-1.5 py-0.5 rounded-md border text-[9px] font-bold whitespace-nowrap leading-none ${prestige.pillClass}`}
+                            >
+                              {prestige.label}
+                            </span>
+                          )}
                         </div>
                         <div className="text-[11px] text-[#A8D5BD] tabular-nums flex items-center gap-2">
                           <span className="inline-flex items-center gap-1">
@@ -415,6 +474,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
           ) : (
             mergedStage.map((entry, idx) => {
               const tier = getRankMedalTier(idx);
+              const prestige = getPrestigeTitle(idx, lang);
               return (
                 <div
                   key={`${entry.ownerId}-${entry.levelNumber}-${idx}`}
@@ -423,11 +483,29 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                     entry.isCurrentUser
                   )}`}
                 >
-                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
                     <PodiumBadge rankIndex0={idx} lang={lang} t={t} />
+                    <div
+                      className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${
+                        prestige
+                          ? prestige.frameClass
+                          : 'bg-white/8 ring-1 ring-white/15 text-[#D1E8DC]'
+                      }`}
+                    >
+                      {getInitialGlyph(entry.displayName)}
+                    </div>
                     <div className="min-w-0">
-                      <div className="text-sm font-semibold text-[#FDFBF4] truncate">
-                        {entry.displayName}
+                      <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+                        <span className="text-sm font-semibold text-[#FDFBF4] truncate">
+                          {entry.displayName}
+                        </span>
+                        {prestige && (
+                          <span
+                            className={`px-1.5 py-0.5 rounded-md border text-[9px] font-bold whitespace-nowrap leading-none ${prestige.pillClass}`}
+                          >
+                            {prestige.label}
+                          </span>
+                        )}
                       </div>
                       <div className="text-[11px] text-[#A8D5BD] tabular-nums flex items-center gap-2">
                         <span className="inline-flex items-center gap-0.5 text-[#FDE047]">

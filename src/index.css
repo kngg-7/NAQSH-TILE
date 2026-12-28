@@ -13,6 +13,18 @@
     --font-sans: 'Cairo', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
   }
 
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+  }
+
   body {
     font-family: var(--font-sans);
     background-color: #0e1014;
@@ -668,35 +680,41 @@
 
 @keyframes bg-pan-sway {
   0%, 100% {
-    transform: scale(1.18) translate3d(-2.8%, -1.4%, 0);
+    transform: scale(1.1) translate3d(-1.8%, -0.9%, 0);
   }
   50% {
-    transform: scale(1.18) translate3d(2.8%, 1.4%, 0);
+    transform: scale(1.1) translate3d(1.8%, 0.9%, 0);
   }
 }
 
 @keyframes bg-breathe-drift {
   0%, 100% {
-    transform: scale(1.14) translate3d(-1.6%, 1.2%, 0) rotate(-1.2deg);
+    transform: scale(1.08) translate3d(-1.1%, 0.8%, 0) rotate(-0.8deg);
   }
   50% {
-    transform: scale(1.22) translate3d(1.6%, -1.2%, 0) rotate(1.2deg);
+    transform: scale(1.14) translate3d(1.1%, -0.8%, 0) rotate(0.8deg);
   }
 }
 
 .animate-bg-rotate-180 {
   animation: bg-rotate-180 28s ease-in-out infinite;
   will-change: transform;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
 }
 
 .animate-bg-pan-sway {
   animation: bg-pan-sway 22s ease-in-out infinite;
   will-change: transform;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
 }
 
 .animate-bg-breathe-drift {
   animation: bg-breathe-drift 18s ease-in-out infinite;
   will-change: transform;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
 }
 
 @keyframes ambient-float-drift {
@@ -823,3 +841,110 @@ button:not([data-tile-id]):not([data-no-press-css]):not(:disabled):active {
   background: rgba(212, 175, 55, 0.25);
   border-radius: 3px;
 }
+
+/* Graphics Quality & Target FPS Efficiency Rules */
+[data-graphics-quality="low"] .animate-bg-rotate-180,
+[data-graphics-quality="low"] .animate-bg-pan-sway,
+[data-graphics-quality="low"] .animate-bg-breathe-drift,
+[data-graphics-quality="low"] .animate-sanctuary-aura,
+[data-graphics-quality="low"] .animate-ambient-drift,
+[data-graphics-quality="low"] .animate-cta-sheen,
+[data-graphics-quality="low"] .animate-flame-spark,
+[data-graphics-quality="low"] .animate-celestial-mote {
+  animation: none !important;
+  will-change: auto !important;
+}
+
+[data-graphics-quality="low"] .animate-flame-spark,
+[data-graphics-quality="low"] .animate-ambient-drift,
+[data-graphics-quality="low"] .board-pattern-svg {
+  opacity: 0 !important;
+  display: none !important;
+}
+
+[data-graphics-quality="low"] button[data-tile-id] {
+  will-change: auto;
+  box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.42) !important;
+  transition-duration: 85ms !important;
+}
+
+[data-graphics-quality="medium"] .animate-bg-rotate-180,
+[data-graphics-quality="medium"] .animate-bg-pan-sway,
+[data-graphics-quality="medium"] .animate-bg-breathe-drift {
+  animation-duration: 38s;
+}
+
+[data-graphics-quality="medium"] button[data-tile-id] {
+  box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.38), 0 4px 8px rgba(0, 0, 0, 0.24) !important;
+}
+
+[data-graphics-quality="ultra"] .animate-ambient-drift {
+  box-shadow: 0 0 8px currentColor, 0 0 3px #FFFFFF;
+}
+
+[data-graphics-quality="ultra"] button[data-tile-id][data-tile-selectable="true"] {
+  box-shadow: 4px 5px 0 rgba(10, 42, 30, 0.85), 0 10px 20px rgba(0, 0, 0, 0.5), 0 0 10px rgba(253, 224, 71, 0.28) !important;
+}
+
+[data-graphics-quality="ultra"] .board-pattern-svg {
+  opacity: 0.55 !important;
+}
+
+/* Skip off-screen layout & paint work in large Store grids */
+.store-card-cv {
+  content-visibility: auto;
+  contain-intrinsic-size: 0 210px;
+}
+
+/* Pause background decorative GPU animations while any full-screen modal covers the view */
+[data-modal-open="true"] .animate-bg-rotate-180,
+[data-modal-open="true"] .animate-bg-pan-sway,
+[data-modal-open="true"] .animate-bg-breathe-drift,
+[data-modal-open="true"] .animate-ambient-drift,
+[data-modal-open="true"] .animate-sanctuary-aura,
+[data-modal-open="true"] .animate-cta-sheen,
+[data-modal-open="true"] .animate-flame-flicker,
+[data-modal-open="true"] .animate-flame-spark,
+[data-modal-open="true"] .animate-celestial-mote {
+  animation-play-state: paused !important;
+}
+
+[data-modal-open="true"] .allow-modal-anim {
+  animation-play-state: running !important;
+}
+
+[data-target-fps="30"] .animate-bg-rotate-180,
+[data-target-fps="30"] .animate-bg-pan-sway,
+[data-target-fps="30"] .animate-bg-breathe-drift,
+[data-target-fps="30"] .animate-sunburst-spin {
+  animation-timing-function: steps(24, end);
+}
+
+[data-target-fps="30"] .animate-hint-pulse,
+[data-target-fps="30"] .animate-float-score,
+[data-target-fps="30"] .animate-combo-word-pop,
+[data-target-fps="30"] .animate-tile-collide,
+[data-target-fps="30"] .animate-shard-shatter {
+  animation-timing-function: steps(14, end) !important;
+}
+
+[data-target-fps="45"] .animate-bg-rotate-180,
+[data-target-fps="45"] .animate-bg-pan-sway,
+[data-target-fps="45"] .animate-bg-breathe-drift,
+[data-target-fps="45"] .animate-sunburst-spin {
+  animation-timing-function: steps(36, end);
+}
+
+[data-target-fps="45"] .animate-hint-pulse,
+[data-target-fps="45"] .animate-float-score,
+[data-target-fps="45"] .animate-combo-word-pop {
+  animation-timing-function: steps(22, end) !important;
+}
+
+[data-target-fps="90"] button:not([data-tile-id]):not([data-no-press-css]):not(:disabled),
+[data-target-fps="120"] button:not([data-tile-id]):not([data-no-press-css]):not(:disabled) {
+  transition-duration: 110ms;
+}
+
+
+

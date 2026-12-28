@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   ArrowDown,
@@ -468,7 +468,7 @@ const SlidingMosaicBoard: React.FC<{
   return (
     <div className="w-full flex-1 flex flex-col items-center justify-center gap-3.5 sm:gap-4 px-4 py-1 select-none">
       {/* Compact Always-Visible Target Order Guide (1–8 miniature map) */}
-      <div className="flex items-center gap-3 sm:gap-4 px-3.5 py-2 rounded-2xl bg-[#06241B]/72 border border-white/15 backdrop-blur-sm shadow-lg">
+      <div className="flex items-center gap-3 sm:gap-4 px-3.5 py-2 rounded-2xl bg-[#06241B]/92 border border-white/15 shadow-lg">
         <div className="flex flex-col gap-0.5 text-start min-w-0">
           <span className="text-[11px] font-semibold text-[#FDE68A]">
             {t.miniGameTargetOrder}
@@ -895,13 +895,19 @@ const TripleMatchBoard: React.FC<{
   onUndo,
 }) => {
   const isAr = lang === 'ar';
-  const cellW = 70;
-  const cellH = 82;
+  const cellW = 68;
+  const cellH = 80;
   const boardW = puzzle.cols * cellW;
   const boardH = puzzle.rows * cellH;
   const visibleTiles = puzzle.boardTiles
     .filter((t) => !t.removed)
     .sort((a, b) => a.z - b.z || a.row - b.row || a.col - b.col);
+
+  // Detect matching groups already waiting in the tray (matches pickTripleTile engine rule)
+  const trayCounts = new Map<string, number>();
+  for (const t of puzzle.tray) {
+    trayCounts.set(t.face.matchGroup, (trayCounts.get(t.face.matchGroup) ?? 0) + 1);
+  }
 
   return (
     <div className="w-full flex-1 flex flex-col items-center justify-between gap-3 px-3 py-2 select-none">
@@ -920,137 +926,199 @@ const TripleMatchBoard: React.FC<{
       </div>
 
       {/* Layered Tile Stack */}
-      <div className="relative flex-1 w-full flex items-center justify-center min-h-[250px]">
+      <div className="relative flex-1 w-full flex items-center justify-center min-h-[250px] overflow-visible">
         <div
           key={`tm-board-${stageDealKey}`}
-          className="relative"
+          className="relative shrink-0"
           style={{
             width: `${boardW}px`,
             height: `${boardH}px`,
-            maxWidth: '92vw',
-            transform: 'scale(var(--tm-scale, 1))',
           }}
         >
-          {visibleTiles.map((tile) => {
-            const isFree = isTripleTileFree(puzzle, tile.id);
-            const isHinted = hintActive && hintTripleTileId === tile.id && isFree;
-            const leftPx = tile.col * cellW + 4;
-            const topPx = tile.row * cellH + 4 - tile.z * 7;
+          <AnimatePresence>
+            {visibleTiles.map((tile, orderIdx) => {
+              const isFree = isTripleTileFree(puzzle, tile.id);
+              const isHinted = hintActive && hintTripleTileId === tile.id && isFree;
+              const isPairMatchReady = isFree && (trayCounts.get(tile.face.matchGroup) ?? 0) >= 2;
+              const leftPx = tile.col * cellW + 4;
+              const topPx = tile.row * cellH + 4 - tile.z * 7;
 
-            return (
-              <motion.button
-                key={tile.id}
-                type="button"
-                disabled={!isFree || puzzle.solved || puzzle.trayOverflow}
-                onClick={() => onPick(tile.id)}
-                initial={
-                  reducedMotion
-                    ? false
-                    : { opacity: 0, scale: 0.78, y: 14 }
-                }
-                animate={
-                  isHinted && !reducedMotion
-                    ? { opacity: 1, scale: [1, 1.08, 1], y: -3 }
-                    : { opacity: isFree ? 1 : 0.72, scale: 1, y: 0 }
-                }
-                whileHover={
-                  isFree && !puzzle.trayOverflow && !reducedMotion
-                    ? { y: -4, scale: 1.05 }
-                    : undefined
-                }
-                whileTap={
-                  isFree && !puzzle.trayOverflow && !reducedMotion
-                    ? { scale: 0.92 }
-                    : undefined
-                }
-                transition={
-                  isHinted && !reducedMotion
-                    ? { duration: 1.15, repeat: Infinity, ease: 'easeInOut' }
-                    : { duration: 0.25, ease: [0.22, 1, 0.36, 1] }
-                }
-                style={{
-                  left: `${leftPx}px`,
-                  top: `${topPx}px`,
-                  width: `${cellW - 8}px`,
-                  height: `${cellH - 8}px`,
-                  zIndex: tile.z * 20 + Math.round(tile.row * 3) + (isHinted ? 60 : 0),
-                  boxShadow: isHinted
-                    ? IVORY_TILE_HINT_SHADOW
-                    : isFree
-                      ? IVORY_TILE_SHADOW
-                      : 'inset 0 1px 0 rgba(255,255,255,0.45), 2px 3px 0 #283A3E, 0 6px 12px rgba(0,0,0,0.4)',
-                }}
-                className={`absolute rounded-[12px] p-1.5 flex items-center justify-center border transition-[filter] ${
-                  isHinted
-                    ? 'bg-gradient-to-b from-[#FFFBEB] via-[#FEF3C7] to-[#FDE68A] border-[#F59E0B] ring-2 ring-[#FDE047] cursor-pointer'
-                    : isFree
-                      ? 'bg-gradient-to-b from-white via-[#F9FBFA] to-[#ECEAE2] border-[#E8DEC8] cursor-pointer'
-                      : 'bg-gradient-to-b from-[#BFC8C4] to-[#8C9994] border-[#667570] brightness-[0.76] cursor-not-allowed'
-                }`}
-              >
-                <div className="w-[88%] h-[88%]">
-                  <TileArtwork face={tile.face} inkPrimary="#111827" />
-                </div>
-              </motion.button>
-            );
-          })}
+              return (
+                <motion.button
+                  key={tile.id}
+                  type="button"
+                  disabled={!isFree || puzzle.solved || puzzle.trayOverflow}
+                  onClick={() => onPick(tile.id)}
+                  initial={
+                    reducedMotion
+                      ? false
+                      : { opacity: 0.01, scale: 0.78, y: -14 - tile.z * 6 }
+                  }
+                  animate={{
+                    opacity: isFree ? 1 : 0.74,
+                    scale: isHinted ? 1.05 : isPairMatchReady ? 1.03 : 1,
+                    y: isHinted ? -3 : isPairMatchReady ? -1 : 0,
+                  }}
+                  exit={
+                    reducedMotion
+                      ? { opacity: 0, transition: { duration: 0.1 } }
+                      : {
+                          opacity: 0,
+                          y: 88,
+                          scale: 0.58,
+                          rotate: (orderIdx % 2 === 0 ? 1 : -1) * 8,
+                          transition: { duration: 0.2, ease: [0.32, 0.72, 0, 1] },
+                        }
+                  }
+                  whileHover={
+                    isFree && !puzzle.trayOverflow && !reducedMotion
+                      ? { y: -4, scale: 1.05 }
+                      : undefined
+                  }
+                  whileTap={
+                    isFree && !puzzle.trayOverflow && !reducedMotion
+                      ? { scale: 0.92, y: 2 }
+                      : undefined
+                  }
+                  transition={{
+                    type: 'spring',
+                    stiffness: 400,
+                    damping: 26,
+                  }}
+                  style={{
+                    left: `${leftPx}px`,
+                    top: `${topPx}px`,
+                    width: `${cellW - 8}px`,
+                    height: `${cellH - 8}px`,
+                    zIndex:
+                      tile.z * 20 +
+                      Math.round(tile.row * 3) +
+                      (isHinted ? 60 : isPairMatchReady ? 45 : 0),
+                    boxShadow: isHinted
+                      ? IVORY_TILE_HINT_SHADOW
+                      : isPairMatchReady
+                        ? IVORY_TILE_HOME_SHADOW
+                        : isFree
+                          ? IVORY_TILE_SHADOW
+                          : 'inset 0 1px 0 rgba(255,255,255,0.45), 2px 3px 0 #283A3E, 0 6px 12px rgba(0,0,0,0.4)',
+                  }}
+                  className={`absolute rounded-[12px] p-1.5 flex items-center justify-center border transition-[filter,background-color] ${
+                    isHinted
+                      ? 'bg-gradient-to-b from-[#FFFBEB] via-[#FEF3C7] to-[#FDE68A] border-[#F59E0B] ring-2 ring-[#FDE047] cursor-pointer'
+                      : isPairMatchReady
+                        ? 'bg-gradient-to-b from-[#ECFDF5] via-white to-[#D1FAE5] border-[#34D399] ring-2 ring-[#34D399]/80 cursor-pointer'
+                        : isFree
+                          ? 'bg-gradient-to-b from-white via-[#F9FBFA] to-[#ECEAE2] border-[#E8DEC8] cursor-pointer'
+                          : 'bg-gradient-to-b from-[#BFC8C4] to-[#8C9994] border-[#667570] brightness-[0.76] cursor-not-allowed'
+                  }`}
+                >
+                  {(isHinted || isPairMatchReady) && !reducedMotion && (
+                    <span
+                      aria-hidden="true"
+                      className={`pointer-events-none absolute inset-0 rounded-[11px] border-2 animate-pulse ${
+                        isHinted ? 'border-[#FDE047]' : 'border-[#34D399]'
+                      }`}
+                    />
+                  )}
+                  <div className="w-[88%] h-[88%]">
+                    <TileArtwork face={tile.face} inkPrimary="#111827" />
+                  </div>
+                  {isPairMatchReady && !isHinted && (
+                    <span className="absolute -top-1.5 -end-1.5 px-1 h-4 rounded-full bg-[#10B981] text-white text-[9px] font-bold inline-flex items-center justify-center shadow">
+                      ×3
+                    </span>
+                  )}
+                </motion.button>
+              );
+            })}
+          </AnimatePresence>
         </div>
       </div>
 
       {/* 7-Slot Jade & Gold Collection Tray */}
       <div className="w-full max-w-[404px] space-y-2 pb-1">
-        <div
+        <motion.div
+          animate={
+            lastClearedTripleFaceId && !reducedMotion
+              ? { scale: [1, 1.035, 1] }
+              : { scale: 1 }
+          }
+          transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
           className={`relative w-full rounded-2xl p-2 border shadow-[0_12px_28px_rgba(0,0,0,0.45)] transition-colors ${
             puzzle.trayOverflow
               ? 'bg-[#3F1616]/94 border-[#EF4444]/80'
-              : 'bg-[#07261C]/92 border-[#F5C451]/45'
+              : lastClearedTripleFaceId
+                ? 'bg-[#0C3D2C]/96 border-[#FDE047]/80'
+                : 'bg-[#07261C]/92 border-[#F5C451]/45'
           }`}
         >
           <div className="grid grid-cols-7 gap-1.5">
             {Array.from({ length: puzzle.trayLimit }, (_, slotIdx) => {
               const item = puzzle.tray[slotIdx];
+              const isPairedInTray = item
+                ? (trayCounts.get(item.face.matchGroup) ?? 0) >= 2
+                : false;
               return (
                 <div
                   key={`tm-slot-${slotIdx}`}
-                  className={`relative aspect-[4/4.6] rounded-[9px] flex items-center justify-center p-1 border ${
+                  className={`relative aspect-[4/4.6] rounded-[9px] flex items-center justify-center p-1 border transition-colors ${
                     item
-                      ? 'bg-gradient-to-b from-white to-[#EEF1EC] border-[#F5C451]/60 shadow-sm'
+                      ? isPairedInTray
+                        ? 'bg-gradient-to-b from-[#ECFDF5] to-[#D1FAE5] border-[#34D399] shadow-[0_0_12px_rgba(52,211,153,0.42)]'
+                        : 'bg-gradient-to-b from-white to-[#EEF1EC] border-[#F5C451]/60 shadow-sm'
                       : 'bg-black/25 border-white/10 border-dashed'
                   }`}
                 >
-                  <AnimatePresence mode="popLayout">
-                    {item && (
-                      <motion.div
-                        key={item.id}
-                        initial={reducedMotion ? false : { scale: 0.5, y: -14, opacity: 0 }}
-                        animate={{ scale: 1, y: 0, opacity: 1 }}
-                        exit={{ scale: 1.35, opacity: 0 }}
-                        transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-                        className="w-full h-full flex items-center justify-center"
-                      >
-                        <TileArtwork face={item.face} inkPrimary="#111827" />
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
+                  {isPairedInTray && item && !reducedMotion && (
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 rounded-[8px] border-2 border-[#34D399] animate-pulse"
+                    />
+                  )}
+                  {item && (
+                    <motion.div
+                      key={item.id}
+                      initial={reducedMotion ? false : { scale: 0.72, y: -14, opacity: 1 }}
+                      animate={{ scale: 1, y: 0, opacity: 1 }}
+                      transition={{
+                        type: 'spring',
+                        stiffness: 460,
+                        damping: 26,
+                      }}
+                      className="relative z-10 w-full h-full flex items-center justify-center"
+                    >
+                      <TileArtwork face={item.face} inkPrimary="#111827" />
+                    </motion.div>
+                  )}
                 </div>
               );
             })}
           </div>
 
           {lastClearedTripleFaceId && !reducedMotion && (
-            <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-              <motion.span
-                key={`triple-burst-${puzzle.clearedTriples}`}
-                initial={{ opacity: 0, scale: 0.7, y: 4 }}
-                animate={{ opacity: [0, 1, 0], scale: [0.85, 1.12, 1.2], y: -26 }}
-                transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
-                className="px-3 py-1 rounded-full bg-[#F5C451] text-[#082418] text-xs font-bold shadow-lg"
-              >
-                +3 ✦
-              </motion.span>
-            </div>
+            <>
+              <motion.div
+                key={`triple-ring-${puzzle.clearedTriples}`}
+                initial={{ opacity: 0.9, scale: 0.85 }}
+                animate={{ opacity: 0, scale: 1.18 }}
+                transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
+                className="pointer-events-none absolute inset-0 rounded-2xl border-2 border-[#FDE047]"
+              />
+              <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                <SparkleBurst color="#FDE047" />
+                <motion.span
+                  key={`triple-burst-${puzzle.clearedTriples}`}
+                  initial={{ opacity: 0, scale: 0.65, y: 6 }}
+                  animate={{ opacity: [0, 1, 1, 0], scale: [0.8, 1.18, 1.12, 1.24], y: -34 }}
+                  transition={{ duration: 0.72, ease: [0.22, 1, 0.36, 1] }}
+                  className="relative z-40 px-3.5 py-1 rounded-full bg-gradient-to-b from-[#FDE047] to-[#D97706] text-[#082418] text-xs font-extrabold shadow-lg"
+                >
+                  +3 ✦
+                </motion.span>
+              </div>
+            </>
           )}
-        </div>
+        </motion.div>
 
         {puzzle.trayOverflow && (
           <div className="flex items-center justify-center gap-2.5">
@@ -1207,6 +1275,11 @@ const SequenceLinkBoard: React.FC<{
           const isHinted = !showing && hintActive && hintSequenceIndex === idx && !puzzle.solved;
           const isWrongTap =
             lastSequenceOutcome === 'MISTAKE' && lastSequenceTapIdx === idx;
+          const isStepCelebrate =
+            (lastSequenceOutcome === 'STEP_OK' || lastSequenceOutcome === 'ROUND_CLEARED') &&
+            lastSequenceTapIdx === idx;
+          const isWaveCelebrate =
+            lastSequenceOutcome === 'ROUND_CLEARED' || puzzle.solved;
 
           return (
             <motion.button
@@ -1214,27 +1287,46 @@ const SequenceLinkBoard: React.FC<{
               type="button"
               disabled={showing || puzzle.solved}
               onClick={() => onTap(idx)}
+              initial={
+                reducedMotion ? false : { opacity: 0, scale: 0.78, y: 18 }
+              }
               animate={
                 isWrongTap && !reducedMotion
-                  ? { x: [0, -7, 7, -4, 4, 0], scale: 0.95 }
-                  : isLit
-                    ? { scale: 1.09, y: -4 }
-                    : isHinted && !reducedMotion
-                      ? { scale: [1, 1.06, 1], y: -2 }
-                      : { scale: 1, y: 0, x: 0 }
+                  ? { opacity: 1, x: [0, -8, 8, -5, 5, 0], y: 0, scale: 0.94 }
+                  : isLit && !reducedMotion
+                    ? { opacity: 1, scale: [1, 1.13, 1.09], y: -6, x: 0 }
+                    : isWaveCelebrate && !reducedMotion
+                      ? { opacity: 1, scale: [1, 1.1, 1], y: [0, -5, 0], x: 0 }
+                      : isStepCelebrate && !reducedMotion
+                        ? { opacity: 1, scale: [1, 1.14, 1], y: [0, -6, 0], x: 0 }
+                        : isHinted && !reducedMotion
+                          ? { opacity: 1, scale: [1, 1.06, 1], y: -2, x: 0 }
+                          : { opacity: 1, scale: 1, y: 0, x: 0 }
               }
-              whileTap={!showing && !puzzle.solved && !reducedMotion ? { scale: 0.93 } : undefined}
+              whileHover={!showing && !puzzle.solved && !reducedMotion ? { y: -3, scale: 1.04 } : undefined}
+              whileTap={!showing && !puzzle.solved && !reducedMotion ? { scale: 0.92, y: 1 } : undefined}
               transition={
                 isHinted && !reducedMotion
                   ? { duration: 1.05, repeat: Infinity, ease: 'easeInOut' }
-                  : { duration: 0.24, ease: [0.22, 1, 0.36, 1] }
+                  : isWaveCelebrate && !reducedMotion
+                    ? { duration: 0.48, delay: idx * 0.04, ease: [0.22, 1, 0.36, 1] }
+                    : isLit || isStepCelebrate
+                      ? { duration: 0.32, ease: [0.22, 1, 0.36, 1] }
+                      : isWrongTap
+                        ? { duration: 0.36 }
+                        : {
+                            type: 'spring',
+                            stiffness: 380,
+                            damping: 26,
+                            delay: reducedMotion ? 0 : idx * 0.032,
+                          }
               }
               className={`relative aspect-square rounded-[14px] p-2 flex items-center justify-center border-2 transition-colors ${
                 isLit
                   ? 'bg-gradient-to-b from-[#FFFBEB] to-[#FDE68A] border-[#F59E0B] ring-2 ring-[#FDE047]'
                   : isWrongTap
                     ? 'bg-gradient-to-b from-[#FEE2E2] to-[#FECACA] border-[#EF4444]'
-                    : isDone
+                    : isDone || isWaveCelebrate
                       ? 'bg-gradient-to-b from-[#ECFDF5] to-[#D1FAE5] border-[#10B981]'
                       : isHinted
                         ? 'bg-gradient-to-b from-[#FFFBEB] to-[#FEF3C7] border-[#F5C451] ring-2 ring-[#FDE047]'
@@ -1243,7 +1335,7 @@ const SequenceLinkBoard: React.FC<{
               style={{
                 boxShadow: isLit || isHinted
                   ? IVORY_TILE_HINT_SHADOW
-                  : isDone
+                  : isDone || isWaveCelebrate
                     ? IVORY_TILE_HOME_SHADOW
                     : IVORY_TILE_SHADOW,
               }}
@@ -1253,15 +1345,29 @@ const SequenceLinkBoard: React.FC<{
               </div>
 
               {isLit && activeShowPos !== null && (
-                <span className="absolute -top-2 -start-2 w-6 h-6 rounded-full bg-[#F59E0B] text-[#082418] text-xs font-bold font-mono-tabular inline-flex items-center justify-center shadow-md">
+                <motion.span
+                  initial={reducedMotion ? false : { scale: 0.4, opacity: 0 }}
+                  animate={{ scale: 1, opacity: 1 }}
+                  className="absolute -top-2 -start-2 w-6 h-6 rounded-full bg-[#F59E0B] text-[#082418] text-xs font-bold font-mono-tabular inline-flex items-center justify-center shadow-md z-20"
+                >
                   {formatLocalizedNumber(activeShowPos + 1, lang)}
-                </span>
+                </motion.span>
               )}
 
               {isDone && (
-                <span className="absolute -top-1.5 -end-1.5 w-5 h-5 rounded-full bg-[#10B981] text-white inline-flex items-center justify-center shadow">
+                <motion.span
+                  initial={reducedMotion ? false : { scale: 0.2, rotate: -25 }}
+                  animate={{ scale: 1, rotate: 0 }}
+                  transition={{ type: 'spring', stiffness: 520, damping: 22 }}
+                  className="absolute -top-1.5 -end-1.5 w-5 h-5 rounded-full bg-[#10B981] text-white inline-flex items-center justify-center shadow z-20"
+                >
                   <Check className="w-3 h-3 stroke-[3]" />
-                </span>
+                </motion.span>
+              )}
+
+              {!reducedMotion && isLit && <SparkleBurst color="#FDE047" />}
+              {!reducedMotion && (isStepCelebrate || (isWaveCelebrate && idx === 4)) && (
+                <SparkleBurst color={isWaveCelebrate ? '#FDE047' : '#34D399'} />
               )}
             </motion.button>
           );
@@ -1315,6 +1421,22 @@ const QuickSortBoard: React.FC<{
     Math.round((puzzle.currentIndex / Math.max(1, puzzle.queue.length)) * 100)
   );
 
+  // Track exit direction per item id so rapid double-taps always fly toward their own basket
+  const dirByIdRef = useRef<Record<string, number>>({});
+  const [lastSortedCat, setLastSortedCat] = useState<{ id: string; seq: number } | null>(null);
+
+  const handleSortClick = (catId: string, catIndex: number) => {
+    const isRtl =
+      isAr || (typeof document !== 'undefined' && document.documentElement.dir === 'rtl');
+    const center = (puzzle.categories.length - 1) / 2;
+    const rawDir = catIndex - center; // -1, 0, +1
+    if (activeItem) {
+      dirByIdRef.current[activeItem.id] = isRtl ? -rawDir : rawDir;
+    }
+    setLastSortedCat({ id: catId, seq: puzzle.currentIndex + 1 });
+    onSort(catId);
+  };
+
   return (
     <div className="w-full flex-1 flex flex-col items-center justify-between gap-4 px-4 py-3 select-none">
       {/* Progress & Streak Counter */}
@@ -1326,9 +1448,14 @@ const QuickSortBoard: React.FC<{
               : `Left: ${formatLocalizedNumber(remaining, lang)}`}
           </span>
           {puzzle.streak >= 2 && (
-            <span className="px-2.5 py-0.5 rounded-full bg-[#FB923C]/22 border border-[#FB923C]/60 text-[#FED7AA] font-mono-tabular">
+            <motion.span
+              key={`qs-streak-${puzzle.streak}`}
+              initial={reducedMotion ? false : { scale: 0.7, opacity: 0 }}
+              animate={{ scale: [1.18, 1], opacity: 1 }}
+              className="px-2.5 py-0.5 rounded-full bg-[#FB923C]/22 border border-[#FB923C]/60 text-[#FED7AA] font-mono-tabular"
+            >
               ×{formatLocalizedNumber(puzzle.streak, lang)}
-            </span>
+            </motion.span>
           )}
           <span className="font-mono-tabular text-[#B9E2CE]">
             {formatLocalizedNumber(puzzle.currentIndex, lang)}/
@@ -1351,37 +1478,57 @@ const QuickSortBoard: React.FC<{
       >
         {/* Next 2 preview tiles peeking gracefully behind */}
         {nextTwo && (
-          <div
+          <motion.div
+            key={`qs-next2-${nextTwo.id}`}
             aria-hidden="true"
-            className="absolute w-24 h-28 rounded-[16px] bg-[#E8E2D4]/45 border border-white/20 p-2 flex items-center justify-center opacity-45"
-            style={{ transform: 'translateY(-28px) scale(0.76)' }}
+            initial={reducedMotion ? false : { opacity: 0, y: -38, scale: 0.68 }}
+            animate={{ opacity: 0.45, y: -28, scale: 0.76 }}
+            transition={{ type: 'spring', stiffness: 360, damping: 28 }}
+            className="absolute w-24 h-28 rounded-[16px] bg-[#E8E2D4]/45 border border-white/20 p-2 flex items-center justify-center"
           >
             <div className="w-[82%] h-[82%] opacity-60">
               <TileArtwork face={nextTwo.face} inkPrimary="#111827" />
             </div>
-          </div>
+          </motion.div>
         )}
         {nextOne && (
-          <div
+          <motion.div
+            key={`qs-next1-${nextOne.id}`}
             aria-hidden="true"
-            className="absolute w-28 h-32 rounded-[18px] bg-[#F1ECE0]/75 border border-white/35 p-2 flex items-center justify-center opacity-75"
-            style={{ transform: 'translateY(-15px) scale(0.88)' }}
+            initial={reducedMotion ? false : { opacity: 0.45, y: -28, scale: 0.76 }}
+            animate={{ opacity: 0.75, y: -15, scale: 0.88 }}
+            transition={{ type: 'spring', stiffness: 380, damping: 26 }}
+            className="absolute w-28 h-32 rounded-[18px] bg-[#F1ECE0]/75 border border-white/35 p-2 flex items-center justify-center"
           >
             <div className="w-[84%] h-[84%] opacity-80">
               <TileArtwork face={nextOne.face} inkPrimary="#111827" />
             </div>
-          </div>
+          </motion.div>
         )}
 
-        <AnimatePresence mode="popLayout">
+        <AnimatePresence>
           {activeItem && !puzzle.solved && (
             <motion.div
               key={activeItem.id}
-              initial={reducedMotion ? false : { opacity: 0, y: -22, scale: 0.9 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 42, scale: 0.72 }}
-              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-              className="relative z-10 w-32 h-38 sm:w-36 sm:h-42 rounded-[22px] p-3 bg-gradient-to-b from-white via-[#FAFBF8] to-[#EAE5D8] border-2 border-[#F5C451]/75 flex items-center justify-center"
+              custom={dirByIdRef.current[activeItem.id] ?? 0}
+              variants={{
+                flyOut: (dir: number) =>
+                  reducedMotion
+                    ? { opacity: 0, transition: { duration: 0.1 } }
+                    : {
+                        opacity: 0,
+                        x: dir * 112,
+                        y: 122,
+                        rotate: dir * 15,
+                        scale: 0.4,
+                        transition: { duration: 0.24, ease: [0.32, 0.72, 0, 1] },
+                      },
+              }}
+              initial={reducedMotion ? false : { opacity: 0.85, y: -16, scale: 0.88 }}
+              animate={{ opacity: 1, y: 0, scale: 1, x: 0, rotate: 0 }}
+              exit="flyOut"
+              transition={{ type: 'spring', stiffness: 420, damping: 26 }}
+              className="absolute z-10 w-32 h-38 sm:w-36 sm:h-42 rounded-[22px] p-3 bg-gradient-to-b from-white via-[#FAFBF8] to-[#EAE5D8] border-2 border-[#F5C451]/75 flex items-center justify-center"
               style={{ boxShadow: IVORY_TILE_SHADOW }}
             >
               <div className="w-[90%] h-[90%]">
@@ -1393,10 +1540,12 @@ const QuickSortBoard: React.FC<{
 
         {puzzle.solved && (
           <motion.div
-            initial={{ scale: 0.8, opacity: 0 }}
+            initial={{ scale: 0.78, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
+            transition={{ type: 'spring', stiffness: 360, damping: 24 }}
             className="relative z-10 px-6 py-4 rounded-2xl bg-[#0B3C2B]/92 border border-[#34D399]/60 text-center shadow-xl"
           >
+            {!reducedMotion && <SparkleBurst color="#FDE047" />}
             <Sparkles className="w-7 h-7 text-[#FDE047] mx-auto mb-1" />
             <div className="text-base font-bold text-[#FDFBF4]">
               {isAr ? 'اكتمل الفرز بنجاح!' : 'All tiles sorted!'}
@@ -1407,29 +1556,38 @@ const QuickSortBoard: React.FC<{
 
       {/* Color-Coded Family Sorting Baskets */}
       <div className="w-full max-w-[420px] grid grid-cols-3 gap-2.5 sm:gap-3 pb-2">
-        {puzzle.categories.map((cat) => {
+        {puzzle.categories.map((cat, catIdx) => {
           const isHinted = hintActive && hintCategoryId === cat.id && !puzzle.solved;
           const isWrong = lastWrongCategoryId === cat.id;
           const count = puzzle.sortedCounts[cat.id] ?? 0;
+          const isJustCaught =
+            !isWrong &&
+            lastSortedCat?.id === cat.id &&
+            lastSortedCat.seq === puzzle.currentIndex;
 
           return (
             <motion.button
               key={cat.id}
               type="button"
               disabled={puzzle.solved}
-              onClick={() => onSort(cat.id)}
+              onClick={() => handleSortClick(cat.id, catIdx)}
               animate={
                 isWrong && !reducedMotion
-                  ? { x: [0, -7, 7, -4, 4, 0], scale: 0.96 }
-                  : isHinted && !reducedMotion
-                    ? { scale: [1, 1.06, 1], y: -4 }
-                    : { scale: 1, x: 0, y: 0 }
+                  ? { x: [0, -7, 7, -4, 4, 0], scale: 0.95, y: 0 }
+                  : isJustCaught && !reducedMotion
+                    ? { scale: [1, 1.12, 1], y: [0, -6, 0], x: 0 }
+                    : isHinted && !reducedMotion
+                      ? { scale: [1, 1.06, 1], y: -4, x: 0 }
+                      : { scale: 1, x: 0, y: 0 }
               }
-              whileTap={!puzzle.solved && !reducedMotion ? { scale: 0.93 } : undefined}
+              whileHover={!puzzle.solved && !reducedMotion ? { y: -2, scale: 1.03 } : undefined}
+              whileTap={!puzzle.solved && !reducedMotion ? { scale: 0.92 } : undefined}
               transition={
                 isHinted && !reducedMotion
                   ? { duration: 1.05, repeat: Infinity, ease: 'easeInOut' }
-                  : { duration: 0.2 }
+                  : isJustCaught
+                    ? { duration: 0.34, ease: [0.22, 1, 0.36, 1] }
+                    : { duration: 0.2 }
               }
               style={{ borderColor: isHinted ? '#FDE047' : cat.accentHex }}
               className={`relative rounded-2xl p-2.5 sm:p-3 border-2 flex flex-col items-center gap-1.5 shadow-[0_10px_22px_rgba(0,0,0,0.42)] cursor-pointer transition-colors ${
@@ -1455,6 +1613,22 @@ const QuickSortBoard: React.FC<{
               >
                 {formatLocalizedNumber(count, lang)}
               </span>
+
+              {isJustCaught && !reducedMotion && (
+                <>
+                  <SparkleBurst color={cat.accentHex} />
+                  <motion.span
+                    key={`qs-pop-${cat.id}-${count}`}
+                    initial={{ opacity: 0, y: 4, scale: 0.7 }}
+                    animate={{ opacity: [0, 1, 0], y: -26, scale: [0.85, 1.15, 1.05] }}
+                    transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
+                    className="pointer-events-none absolute -top-3 px-2 py-0.5 rounded-full text-[11px] font-extrabold text-[#071D15] shadow-md z-30"
+                    style={{ backgroundColor: cat.accentHex }}
+                  >
+                    +1
+                  </motion.span>
+                </>
+              )}
             </motion.button>
           );
         })}

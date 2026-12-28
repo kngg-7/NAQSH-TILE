@@ -157,7 +157,7 @@ export const GameplayHud: React.FC<GameplayHudProps> = ({
   return (
     <>
       {/* Top Bar with Smooth Counting Score */}
-      <header className="relative z-20 w-full max-w-[540px] mx-auto px-3 sm:px-4 pt-3 pb-1 flex items-center justify-between gap-2 shrink-0">
+      <header className="relative z-30 w-full max-w-[540px] mx-auto px-3 sm:px-4 pt-[max(0.6rem,env(safe-area-inset-top))] pb-1 flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-1.5 shrink-0">
           <div className="relative shrink-0">
             <button
@@ -685,7 +685,7 @@ export const BottomCircularControls: React.FC<BottomCircularControlsProps> = ({
   showBadges = true,
 }) => {
   return (
-    <footer className="relative z-20 w-full max-w-[440px] mx-auto px-6 pb-6 pt-2 flex items-center justify-center gap-10 sm:gap-12 shrink-0">
+    <footer className="relative z-20 w-full max-w-[460px] mx-auto px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-1.5 flex items-center justify-center gap-6 sm:gap-9 shrink-0">
       <button
         type="button"
         onClick={() =>
@@ -697,21 +697,26 @@ export const BottomCircularControls: React.FC<BottomCircularControlsProps> = ({
             ? `${t.shuffle} (${formatLocalizedNumber(shufflesRemaining, lang)})`
             : t.watchAdRefillAssist
         }
-        className="relative w-14 h-14 rounded-full bg-gradient-to-b from-[#117A65]/95 via-[#0B5345]/95 to-[#062F27]/96 hover:brightness-110 text-[#ECFDF5] border border-[#34D399]/70 shadow-[0_8px_22px_rgba(16,185,129,0.28),0_2px_0_rgba(3,18,14,0.85),inset_0_1.5px_0_rgba(255,255,255,0.34)] inline-flex items-center justify-center transition-all duration-150 hover:scale-105 hover:-translate-y-0.5 active:scale-90 active:translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#34D399]"
+        className="relative w-[52px] h-[52px] sm:w-14 sm:h-14 rounded-full bg-gradient-to-b from-[#117A65]/95 via-[#0B5345]/95 to-[#062F27]/96 hover:brightness-110 text-[#ECFDF5] border border-[#34D399]/70 shadow-[0_8px_22px_rgba(16,185,129,0.28),0_2px_0_rgba(3,18,14,0.85),inset_0_1.5px_0_rgba(255,255,255,0.34)] inline-flex items-center justify-center transition-all duration-150 hover:scale-105 hover:-translate-y-0.5 active:scale-90 active:translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#34D399]"
       >
-        <Shuffle className="w-6 h-6 stroke-[2.3] text-[#6EE7B7] drop-shadow-[0_0_6px_rgba(52,211,153,0.45)]" />
+        <Shuffle className="w-6 h-6 stroke-[2.3] text-[#6EE7B7]" />
         {showBadges && (
-        <span
-          className={`absolute -bottom-1.5 -end-1 min-w-[20px] h-5 px-1 rounded-full font-mono-tabular text-[10px] font-bold inline-flex items-center justify-center shadow ring-1 ring-[#06281F] ${
-            shufflesRemaining > 0
-              ? 'bg-gradient-to-b from-[#6EE7B7] to-[#10B981] text-[#052E16]'
-              : 'bg-[#FDFBF4] text-[#08241C]'
-          }`}
-        >
-          {shufflesRemaining > 0
-            ? formatLocalizedNumber(shufflesRemaining, lang)
-            : '+Ad'}
-        </span>
+          <span
+            className={`absolute -bottom-1.5 -end-1 min-w-[22px] h-5 px-1.5 rounded-full font-mono-tabular text-[10px] font-extrabold inline-flex items-center justify-center gap-0.5 shadow ring-1 ring-[#06281F] ${
+              shufflesRemaining > 0
+                ? 'bg-gradient-to-b from-[#6EE7B7] to-[#10B981] text-[#052E16]'
+                : 'bg-gradient-to-b from-[#FDE047] to-[#D97706] text-[#141310]'
+            }`}
+          >
+            {shufflesRemaining > 0 ? (
+              formatLocalizedNumber(shufflesRemaining, lang)
+            ) : (
+              <>
+                <Tv className="w-2.5 h-2.5" />
+                <span>+1</span>
+              </>
+            )}
+          </span>
         )}
       </button>
 
@@ -727,21 +732,26 @@ export const BottomCircularControls: React.FC<BottomCircularControlsProps> = ({
             ? `${t.hint} (${formatLocalizedNumber(hintsRemaining, lang)})`
             : t.watchAdRefillAssist
         }
-        className="relative w-14 h-14 rounded-full bg-gradient-to-b from-[#1D4ED8]/95 via-[#1E3A8A]/95 to-[#172554]/96 hover:brightness-110 disabled:opacity-40 disabled:pointer-events-none text-[#EFF6FF] border border-[#60A5FA]/75 shadow-[0_8px_22px_rgba(59,130,246,0.3),0_2px_0_rgba(12,20,46,0.85),inset_0_1.5px_0_rgba(255,255,255,0.34)] inline-flex items-center justify-center transition-all duration-150 hover:scale-105 hover:-translate-y-0.5 active:scale-90 active:translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#60A5FA]"
+        className="relative w-[52px] h-[52px] sm:w-14 sm:h-14 rounded-full bg-gradient-to-b from-[#1D4ED8]/95 via-[#1E3A8A]/95 to-[#172554]/96 hover:brightness-110 disabled:opacity-40 disabled:pointer-events-none text-[#EFF6FF] border border-[#60A5FA]/75 shadow-[0_8px_22px_rgba(59,130,246,0.3),0_2px_0_rgba(12,20,46,0.85),inset_0_1.5px_0_rgba(255,255,255,0.34)] inline-flex items-center justify-center transition-all duration-150 hover:scale-105 hover:-translate-y-0.5 active:scale-90 active:translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#60A5FA]"
       >
-        <Lightbulb className="w-6 h-6 stroke-[2.3] text-[#FEF08A] drop-shadow-[0_0_7px_rgba(254,240,138,0.5)]" />
+        <Lightbulb className="w-6 h-6 stroke-[2.3] text-[#FEF08A]" />
         {showBadges && (
-        <span
-          className={`absolute -bottom-1.5 -end-1 min-w-[20px] h-5 px-1 rounded-full font-mono-tabular text-[10px] font-bold inline-flex items-center justify-center shadow ring-1 ring-[#172554] ${
-            hintsRemaining > 0
-              ? 'bg-gradient-to-b from-[#FCE084] to-[#E5AF37] text-[#141310]'
-              : 'bg-[#FDFBF4] text-[#08241C]'
-          }`}
-        >
-          {hintsRemaining > 0
-            ? formatLocalizedNumber(hintsRemaining, lang)
-            : '+Ad'}
-        </span>
+          <span
+            className={`absolute -bottom-1.5 -end-1 min-w-[22px] h-5 px-1.5 rounded-full font-mono-tabular text-[10px] font-extrabold inline-flex items-center justify-center gap-0.5 shadow ring-1 ring-[#172554] ${
+              hintsRemaining > 0
+                ? 'bg-gradient-to-b from-[#FCE084] to-[#E5AF37] text-[#141310]'
+                : 'bg-gradient-to-b from-[#FDE047] to-[#D97706] text-[#141310]'
+            }`}
+          >
+            {hintsRemaining > 0 ? (
+              formatLocalizedNumber(hintsRemaining, lang)
+            ) : (
+              <>
+                <Tv className="w-2.5 h-2.5" />
+                <span>+1</span>
+              </>
+            )}
+          </span>
         )}
       </button>
 
@@ -757,23 +767,43 @@ export const BottomCircularControls: React.FC<BottomCircularControlsProps> = ({
             ? `${t.undo} (${formatLocalizedNumber(undosRemaining, lang)})`
             : t.watchAdRefillAssist
         }
-        className="relative w-14 h-14 rounded-full bg-gradient-to-b from-[#BE123C]/95 via-[#881337]/95 to-[#4C0519]/96 hover:brightness-110 disabled:opacity-40 disabled:pointer-events-none text-[#FFF1F2] border border-[#FB7185]/70 shadow-[0_8px_22px_rgba(244,63,94,0.28),0_2px_0_rgba(38,6,14,0.85),inset_0_1.5px_0_rgba(255,255,255,0.34)] inline-flex items-center justify-center transition-all duration-150 hover:scale-105 hover:-translate-y-0.5 active:scale-90 active:translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FB7185]"
+        className="relative w-[52px] h-[52px] sm:w-14 sm:h-14 rounded-full bg-gradient-to-b from-[#BE123C]/95 via-[#881337]/95 to-[#4C0519]/96 hover:brightness-110 disabled:opacity-40 disabled:pointer-events-none text-[#FFF1F2] border border-[#FB7185]/70 shadow-[0_8px_22px_rgba(244,63,94,0.28),0_2px_0_rgba(38,6,14,0.85),inset_0_1.5px_0_rgba(255,255,255,0.34)] inline-flex items-center justify-center transition-all duration-150 hover:scale-105 hover:-translate-y-0.5 active:scale-90 active:translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FB7185]"
       >
-        <Undo2 className="w-6 h-6 stroke-[2.3] text-[#FECDD3] drop-shadow-[0_0_6px_rgba(251,113,133,0.45)]" />
+        <Undo2 className="w-6 h-6 stroke-[2.3] text-[#FECDD3]" />
         {showBadges && (
-        <span
-          className={`absolute -bottom-1.5 -end-1 min-w-[20px] h-5 px-1 rounded-full font-mono-tabular text-[10px] font-bold inline-flex items-center justify-center shadow ring-1 ring-[#4C0519] ${
-            undosRemaining > 0
-              ? 'bg-gradient-to-b from-[#FDA4AF] to-[#F43F5E] text-white'
-              : 'bg-[#FDFBF4] text-[#08241C]'
-          }`}
-        >
-          {undosRemaining > 0
-            ? formatLocalizedNumber(undosRemaining, lang)
-            : '+Ad'}
-        </span>
+          <span
+            className={`absolute -bottom-1.5 -end-1 min-w-[22px] h-5 px-1.5 rounded-full font-mono-tabular text-[10px] font-extrabold inline-flex items-center justify-center gap-0.5 shadow ring-1 ring-[#4C0519] ${
+              undosRemaining > 0
+                ? 'bg-gradient-to-b from-[#FDA4AF] to-[#F43F5E] text-white'
+                : 'bg-gradient-to-b from-[#FDE047] to-[#D97706] text-[#141310]'
+            }`}
+          >
+            {undosRemaining > 0 ? (
+              formatLocalizedNumber(undosRemaining, lang)
+            ) : (
+              <>
+                <Tv className="w-2.5 h-2.5" />
+                <span>+1</span>
+              </>
+            )}
+          </span>
         )}
       </button>
+
+      {showBadges && (
+        <button
+          type="button"
+          onClick={() => onRequestAssistAd('HINT')}
+          aria-label={t.watchAdRefillAssist}
+          title={t.watchAdRefillAssist}
+          className="relative w-[52px] h-[52px] sm:w-14 sm:h-14 rounded-full bg-gradient-to-b from-[#0F766E] via-[#134E5E] to-[#082F3B] hover:brightness-110 text-[#ECFEFF] border border-[#67E8F9]/65 shadow-[0_8px_22px_rgba(34,211,238,0.22),0_2px_0_rgba(4,22,28,0.85),inset_0_1.5px_0_rgba(255,255,255,0.3)] inline-flex items-center justify-center transition-all duration-150 hover:scale-105 hover:-translate-y-0.5 active:scale-90 active:translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#67E8F9]"
+        >
+          <Tv className="w-5 h-5 stroke-[2.3] text-[#67E8F9]" />
+          <span className="absolute -bottom-1.5 -end-1 min-w-[24px] h-5 px-1.5 rounded-full font-mono-tabular text-[10px] font-extrabold inline-flex items-center justify-center shadow ring-1 ring-[#082F3B] bg-gradient-to-b from-[#FDE047] to-[#D97706] text-[#141310]">
+            +1
+          </span>
+        </button>
+      )}
     </footer>
   );
 };

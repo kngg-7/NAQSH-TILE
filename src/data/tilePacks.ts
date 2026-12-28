@@ -9,7 +9,9 @@ export type TileMaterialPackId =
   | 'pack_jade'
   | 'pack_bamboo'
   | 'pack_amber'
-  | 'pack_neon';
+  | 'pack_neon'
+  | 'pack_turquoise_oasis'
+  | 'pack_royal_plum';
 
 export type TileTexturePattern =
   | 'PORCELAIN'
@@ -19,7 +21,9 @@ export type TileTexturePattern =
   | 'JADE_VEIN'
   | 'BAMBOO_SLATS'
   | 'AMBER_GLOW'
-  | 'NEON_GRID';
+  | 'NEON_GRID'
+  | 'CERAMIC_GLAZE'
+  | 'MARBLE_VEIN';
 
 export interface TileMaterialPack {
   id: TileMaterialPackId;
@@ -252,6 +256,52 @@ export const TILE_MATERIAL_PACKS: TileMaterialPack[] = [
     previewSwatches: ['#0E1A2D', '#22D3EE', '#E879F9'],
     suggestedColors: ['#0E1A2D', '#1E1136', '#0A252E', '#2A0E24'],
   },
+  {
+    id: 'pack_turquoise_oasis',
+    nameEn: 'Turquoise Oasis Pack',
+    nameAr: 'حزمة الفيروز والواحة',
+    descEn: 'Ceramic sea-glass turquoise tiles with water ripples & moonlight dust.',
+    descAr: 'بلاطات خزف فيروزية مع تموجات مائية وغبار ضوء القمر.',
+    materialLabelEn: 'Turquoise',
+    materialLabelAr: 'فيروز',
+    tileThemeId: 'tile_turquoise_mosaic',
+    boardThemeId: 'board_desert_oasis',
+    effectThemeId: 'effect_turquoise_ripple',
+    particleThemeId: 'particle_moonlight_dust',
+    touchSfxPack: 'water_drop',
+    crushSfxPack: 'crystal_break',
+    hapticProfile: 'gentle_zen',
+    pattern: 'CERAMIC_GLAZE',
+    isDarkFace: false,
+    defaultFaceHex: '#ECFEFF',
+    defaultSideHex: '#0F766E',
+    defaultBorderHex: '#5EEAD4',
+    previewSwatches: ['#ECFEFF', '#2DD4BF', '#0F766E'],
+    suggestedColors: ['#ECFEFF', '#CCFBF1', '#E0F2FE', '#99F6E4'],
+  },
+  {
+    id: 'pack_royal_plum',
+    nameEn: 'Royal Plum Velvet Pack',
+    nameAr: 'حزمة البرقوق الملكي',
+    descEn: 'Pearl-lavender enamel tiles paired with molten amber flare & temple bell tone.',
+    descAr: 'بلاطات لؤلؤية ببرقوق ملكي ووميض كهرماني مع رنين هادئ.',
+    materialLabelEn: 'Plum',
+    materialLabelAr: 'برقوقي',
+    tileThemeId: 'tile_plum_velvet',
+    boardThemeId: 'board_obsidian_prism',
+    effectThemeId: 'effect_molten_amber',
+    particleThemeId: 'particle_obsidian_sparks',
+    touchSfxPack: 'temple_bell',
+    crushSfxPack: 'jade_fracture',
+    hapticProfile: 'rhythmic_pulse',
+    pattern: 'MARBLE_VEIN',
+    isDarkFace: false,
+    defaultFaceHex: '#FAF5FF',
+    defaultSideHex: '#6B21A8',
+    defaultBorderHex: '#E9D5FF',
+    previewSwatches: ['#FAF5FF', '#A855F7', '#F59E0B'],
+    suggestedColors: ['#FAF5FF', '#F3E8FF', '#FCE7F3', '#EDE9FE'],
+  },
 ];
 
 export function getTileMaterialPackById(
@@ -353,6 +403,10 @@ export function getTileTextureOverlay(
       return 'radial-gradient(ellipse at 28% 18%, rgba(254,240,138,0.42) 0%, transparent 56%), radial-gradient(ellipse at 76% 86%, rgba(217,119,6,0.28) 0%, transparent 52%)';
     case 'NEON_GRID':
       return 'linear-gradient(rgba(34,211,238,0.14) 1px, transparent 1px), linear-gradient(90deg, rgba(34,211,238,0.14) 1px, transparent 1px)';
+    case 'CERAMIC_GLAZE':
+      return 'radial-gradient(ellipse at 25% 18%, rgba(255,255,255,0.52) 0%, transparent 48%), repeating-linear-gradient(45deg, rgba(13,148,136,0.09) 0px, rgba(13,148,136,0.09) 2px, transparent 2px, transparent 9px), linear-gradient(180deg, rgba(94,234,212,0.14) 0%, transparent 55%, rgba(15,118,110,0.14) 100%)';
+    case 'MARBLE_VEIN':
+      return 'linear-gradient(118deg, rgba(255,255,255,0.44) 0%, transparent 28%, rgba(168,85,247,0.18) 44%, transparent 58%, rgba(245,158,11,0.14) 74%, transparent 100%), radial-gradient(ellipse at 72% 20%, rgba(255,255,255,0.34) 0%, transparent 50%)';
     case 'PORCELAIN':
     default:
       return 'linear-gradient(180deg, rgba(255,255,255,0.34) 0%, transparent 40%, rgba(15,23,42,0.05) 100%)';
